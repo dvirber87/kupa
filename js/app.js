@@ -656,8 +656,8 @@ function openSettings() {
     <label class="f">מי משתמש בטלפון הזה</label>
     <div class="seg" id="me">${s.settings.names.map((n) => `<button data-me="${n}" class="${config.me === n ? 'on' : ''}">${n}</button>`).join('')}</div>
     <hr class="sep"><b>סנכרון עם Google Sheets</b>
-    <label class="f">כתובת השרת (Apps Script /exec)</label><input class="in" id="url" value="${esc(config.url)}" placeholder="https://script.google.com/macros/s/…/exec" style="direction:ltr">
-    <label class="f">קוד משפחתי</label><input class="in" id="code" type="password" value="${esc(config.code)}" style="direction:ltr">
+    <label class="f">כתובת השרת (Apps Script /exec)</label><input class="in" id="url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" value="${esc(config.url)}" placeholder="https://script.google.com/macros/s/…/exec" style="direction:ltr">
+    <label class="f">קוד משפחתי <button class="link" id="showCode" type="button">הצגה</button></label><input class="in" id="code" type="password" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" value="${esc(config.code)}" style="direction:ltr">
     <div class="row" style="gap:8px;margin-top:10px"><button class="btn block" id="conn">חיבור ובדיקה</button><button class="btn ghost" id="snow">סנכרון</button></div>
     <div id="cres" class="src" style="margin-top:8px">${config.lastSync ? 'סנכרון אחרון: ' + new Date(config.lastSync).toLocaleString('he-IL') : ''}</div>
     <hr class="sep"><b>כללי</b>
@@ -670,12 +670,20 @@ function openSettings() {
     <p class="src">הנתונים נשמרים בטלפון ובגיליון Google שלך בלבד. היועץ שולח ל-Claude רק את מה שהכלים מחזירים בכל שאלה.</p>`, (root) => {
     root.querySelectorAll('[data-me]').forEach((b) => (b.onclick = () => { config.me = b.dataset.me; saveConfig(); root.querySelectorAll('[data-me]').forEach((x) => x.classList.toggle('on', x === b)); renderSync(); }));
     $('#conn', root).onclick = async () => {
-      config.url = $('#url', root).value.trim(); config.code = $('#code', root).value.trim(); saveConfig();
+      // מנקים רווחים ותווים נסתרים שהאייפון מוסיף בהעתקה
+      const clean = (v) => v.replace(/[\s​-‏‪-‮⁠﻿]/g, '');
+      config.url = clean($('#url', root).value).replace(/^Https:/, 'https:');
+      config.code = clean($('#code', root).value);
+      saveConfig();
+      if (!config.url) { $('#cres', root).textContent = '✗ שדה "כתובת השרת" ריק'; return; }
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(config.url)) { $('#cres', root).textContent = '✗ הכתובת צריכה להתחיל ב-https://script.google.com/macros/s/ ולהיגמר ב-/exec'; return; }
+      if (!config.code) { $('#cres', root).textContent = '✗ שדה "קוד משפחתי" ריק'; return; }
       $('#cres', root).textContent = 'בודק…';
       try { const r = await api('ping'); config.hasAi = !!r.hasAi; saveConfig(); $('#cres', root).textContent = `מחובר ✓ ${r.hasAi ? '· יועץ Claude מובנה פעיל' : '· יועץ במצב חינמי (דרך Claude שלכם)'}`; await sync(); }
       catch (e) { $('#cres', root).textContent = e.message === 'unauthorized' ? '✗ קוד משפחתי שגוי' : '✗ לא הצלחתי להתחבר: ' + e.message; }
     };
-    $('#snow', root).onclick = () => sync().then(() => toast(syncInfo.status === 'ok' ? 'סונכרן ✓' : syncInfo.error));
+    $('#showCode', root).onclick = () => { const c = $('#code', root); c.type = c.type === 'password' ? 'text' : 'password'; };
+    $('#snow', root).onclick =() => sync().then(() => toast(syncInfo.status === 'ok' ? 'סונכרן ✓' : syncInfo.error));
     $('#gsave', root).onclick = () => { update((st) => { st.settings.floor = toAg($('#floor', root).value); st.settings.essential = toAg($('#ess', root).value); touch(st.settings); }); toast('נשמר'); };
     $('#exp', root).onclick = () => {
       const blob = new Blob([JSON.stringify(getState(), null, 1)], { type: 'application/json' });
