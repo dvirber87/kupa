@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>הקופה</title>
+  <meta name="theme-color" content="#0b1020">
+  <meta name="description" content="ניהול כלכלת הבית: תקציב, מטרות, משימות ויועץ">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="הקופה">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;700;800&family=Frank+Ruhl+Libre:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">₪</span>
+        <div>
+          <div class="brand-name">הקופה</div>
+          <div class="brand-sub" id="syncStatus">טוען…</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="themeBtn" aria-label="החלפת מצב בהיר/כהה">◐</button>
+        <button class="icon-btn" id="settingsBtn" aria-label="הגדרות">⚙</button>
+      </div>
+    </header>
+
+    <main id="view" class="view" tabindex="-1"></main>
+
+    <button class="fab" id="fab" aria-label="הוספת תנועה מהירה">+</button>
+
+    <nav class="tabbar" aria-label="ניווט ראשי">
+      <button data-tab="home" class="active"><span class="ti">◉</span><span>היום</span></button>
+      <button data-tab="money"><span class="ti">▤</span><span>כסף</span></button>
+      <button data-tab="tasks"><span class="ti">✓</span><span>משימות</span></button>
+      <button data-tab="future"><span class="ti">↗</span><span>קדימה</span></button>
+      <button data-tab="advisor"><span class="ti">✦</span><span>יועץ</span></button>
+    </nav>
+  </div>
+
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-backdrop" data-close></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true">
+      <div class="sheet-grip" data-close></div>
+      <div id="sheetBody"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

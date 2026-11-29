@@ -1,0 +1,700 @@
+// הקופה – ממשק המשתמש
+import { getState, update, onChange, config, saveConfig, sync, syncInfo, api, touch, replaceState, resetToSeed, now, merge } from './store.js';
+import * as calc from './calc.js';
+import { prepareImport, describeCheck } from './importer.js';
+import { ask, QUICK, snapshotPrompt } from './advisor.js';
+import { cushionChart } from './charts.js';
+import { nis, money, toAg, todayISO, thisMonth, monthKey, addMonths, monthName, fmtDate, daysUntil, uid, esc, sum, clamp } from './util.js';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const view = $('#view');
+let tab = 'home';
+let moneyMonth = thisMonth();
+let taskFilter = 'open';
+let sandbox = null; // תרחיש "מה אם" שלא נשמר
+
+/* ---------------- shell ---------------- */
+function applyTheme() { document.documentElement.dataset.theme = config.theme; $('meta[name=theme-color]').content = config.theme === 'light' ? '#f4f1ea' : '#0b1020'; }
+applyTheme();
+$('#themeBtn').onclick = () => { config.theme = config.theme === 'light' ? 'dark' : 'light'; saveConfig(); applyTheme(); };
+$('#settingsBtn').onclick = openSettings;
+$('#fab').onclick = () => openQuickAdd();
+document.querySelectorAll('.tabbar button').forEach((b) => (b.onclick = () => go(b.dataset.tab)));
+
+function go(t) {
+  tab = t;
+  document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
+  render();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2600); }
+
+function openSheet(html, onMount) {
+  $('#sheetBody').innerHTML = html;
+  $('#sheet').hidden = false;
+  $('#sheet').querySelectorAll('[data-close]').forEach((el) => (el.onclick = closeSheet));
+  onMount?.($('#sheetBody'));
+}
+function closeSheet() { $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; }
+
+function renderSync() {
+  const el = $('#syncStatus');
+  const map = { local: 'שמור בטלפון · סנכרון לא הוגדר', syncing: 'מסנכרן…', ok: `מסונכרן · ${config.me}`, error: `⚠ ${syncInfo.error}` };
+  el.textContent = map[syncInfo.status] || '';
+}
+
+onChange((s, kind) => { renderSync(); if (kind !== 'sync') render(); });
+
+function render() {
+  const s = getState();
+  renderSync();
+  $('#fab').style.display = tab === 'advisor' ? 'none' : '';
+  ({ home, money: moneyView, tasks: tasksView, future, advisor: advisorView })[tab](s);
+}
+
+/* ---------------- HOME ---------------- */
+function home(s) {
+  if (!s.profile?.text && !(config.url && config.code)) {
+    view.innerHTML = `<section class="card hero"><div style="position:relative;z-index:1">
+      <div class="hero-label">ברוכים הבאים</div>
+      <div class="hero-big" style="font-size:34px">הקופה של הבית</div>
+      <p class="hero-sub" style="line-height:1.7">כדי לטעון את הנתונים שלכם ולסנכרן בין הטלפונים, מחברים פעם אחת את הגיליון ב-Google (כתובת השרת והקוד המשפחתי מהמדריך).</p>
+      <button class="btn block" id="welcomeGo" style="margin-top:10px">חיבור עכשיו</button></div></section>`;
+    $('#welcomeGo').onclick = openSettings;
+    return;
+  }
+  const tp = calc.todayPicture(s);
+  const dec = calc.topDecision(s);
+  const al = calc.alerts(s);
+  const lightTxt = { ok: 'הכול בשליטה', warn: 'צריך תשומת לב', bad: 'דורש פעולה' }[tp.light];
+  const chk = s.accounts.checking;
+  const fcTxt = tp.fc.floorBreak ? `נשברת ב${monthName(tp.fc.floorBreak.ym)}` : 'מחזיקה עד יולי 27';
+  const week = s.tasks.filter((t) => !t.deleted && !t.done).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1).slice(0, 3);
+
+  view.innerHTML = `
+    <section class="card hero">
+      <div class="row" style="position:relative;z-index:1">
+        <span class="light ${tp.light}"><i></i>${lightTxt}</span>
+        <span class="muted small">${monthName(tp.ym)}</span>
+      </div>
+      <div style="position:relative;z-index:1;margin-top:14px">
+        <div class="hero-label">נשאר להוציא החודש (משתנות)</div>
+        <div class="hero-big ${tp.env.left < 0 ? 'neg' : ''}">${money(tp.env.left)}</div>
+        <div class="hero-sub">${tp.env.left > 0 ? `${money(tp.perDay)} ליום · עוד ${tp.daysLeft} ימים` : 'המעטפות נגמרו לחודש הזה'} · מתוך ${money(tp.env.budget)}</div>
+        ${tp.hasTx ? '' : `<div class="src" style="margin-top:6px">עוד לא יובאו תנועות לחודש הזה – <button class="link" data-act="import">לייבא עכשיו</button></div>`}
+      </div>
+      <div class="hero-split">
+        <button class="kpi" data-act="balances"><div class="k">עו"ש · ${fmtDate(chk.asOf)}</div><div class="v ${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance, { cents: true })}</div></button>
+        <button class="kpi" data-act="future"><div class="k">הכרית מול הרצפה</div><div class="v ${tp.fc.floorBreak ? 'warn-t' : 'ok-t'}" style="font-size:16px">${fcTxt}</div></button>
+      </div>
+      <div class="src" style="margin-top:10px;position:relative;z-index:1">${esc(tp.reason)}</div>
+    </section>
+
+    <section class="card decision">
+      <div class="muted small">ההחלטה של החודש</div>
+      <div class="q">${dec.q}</div>
+      <div class="opts">${dec.options.map((o, i) => `
+        <button class="opt ${o.rec ? 'rec' : ''}" data-opt="${i}"><b>${o.rec ? '★ ' : ''}${esc(o.t)}</b><span class="muted small">${esc(o.d)}${o.ok === false ? ' · עדיין מתחת לרצפה' : o.ok ? ' · מעל הרצפה ✓' : ''}</span></button>`).join('')}
+      </div>
+      <div class="src" style="margin-top:8px">כל אפשרות חושבה בתחזית. לחיצה מציגה את הפירוט; שום דבר לא משתנה בלי אישור.</div>
+    </section>
+
+    ${al.length ? `<div class="section-title">לשים לב</div>${al.map((a, i) => `<div class="alert ${a.level}" data-alert="${i}" role="button"><span class="ai">${a.icon}</span><span>${esc(a.text)}</span></div>`).join('')}` : ''}
+
+    <div class="section-title">הכי קרוב <button class="link" data-act="tasks">כל המשימות</button></div>
+    <section class="card">${week.map(taskRow).join('') || '<div class="empty">אין משימות פתוחות 🎉</div>'}</section>
+  `;
+  view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => act(b.dataset.act)));
+  view.querySelectorAll('[data-opt]').forEach((b) => (b.onclick = () => openOption(dec.options[b.dataset.opt])));
+  view.querySelectorAll('[data-alert]').forEach((b) => (b.onclick = () => { const a = al[b.dataset.alert]; act(a.go, a); }));
+  bindTasks(view);
+}
+
+function act(what, extra) {
+  if (what === 'import') return openImport();
+  if (what === 'balances') return openBalances();
+  if (what === 'uncat') return openUncat();
+  if (what === 'tx') return openTxList({ id: extra?.id });
+  if (['home', 'money', 'tasks', 'future', 'advisor'].includes(what)) return go(what);
+}
+
+function openOption(o) {
+  const s = getState();
+  const base = calc.forecast(s);
+  const f = calc.forecast(s, o.over || {});
+  openSheet(`
+    <h3>${esc(o.t)}</h3>
+    <div class="grid2">
+      <div class="kpi"><div class="k">שפל היום</div><div class="v">${money(base.low.cushion)}</div><div class="src">${monthName(base.low.ym)}</div></div>
+      <div class="kpi"><div class="k">שפל עם השינוי</div><div class="v ${f.floorBreak ? 'warn-t' : 'ok-t'}">${money(f.low.cushion)}</div><div class="src">${monthName(f.low.ym)}</div></div>
+    </div>
+    <div style="margin:12px 0">${cushionChart(f.months, s.settings.floor, { compare: base.months })}</div>
+    <div class="legend"><span><i style="background:var(--gold)"></i>עם השינוי</span><span><i style="background:var(--ink3)"></i>היום</span><span><i style="background:var(--bad)"></i>רצפה</span></div>
+    ${o.over ? '<button class="btn block" id="adopt" style="margin-top:14px">לאמץ לתוכנית (התחזית תתעדכן)</button>' : ''}
+    <p class="src">אימוץ משנה רק את ההנחות בתחזית – לא כסף אמיתי. ${o.over?.noamMode ? 'לפני חתימה על משרה – לאמת מול ביטוח לאומי (דמי לידה).' : ''}</p>`, (root) => {
+    const b = $('#adopt', root);
+    if (b) b.onclick = () => { update((st) => { Object.assign(st.scenario, o.over); touch(st.scenario); }); closeSheet(); toast('התוכנית עודכנה'); };
+  });
+}
+
+/* ---------------- MONEY ---------------- */
+function moneyView(s) {
+  const ms = calc.monthSummary(s, moneyMonth);
+  const env = calc.envelopes(s, moneyMonth);
+  const fixed = calc.fixedStatus(s, moneyMonth);
+  const months = [...new Set([thisMonth(), ...calc.liveTx(s).map((t) => monthKey(t.date))])].sort().reverse().slice(0, 8);
+  const cm = calc.cats(s);
+  const others = Object.entries(ms.byCat).filter(([k]) => !['variable'].includes(cm[k]?.group) && !fixed.some((f) => f.cat.id === k));
+
+  view.innerHTML = `
+    <div class="chips" style="margin-bottom:12px">${months.map((m) => `<button class="chip ${m === moneyMonth ? 'on' : ''}" data-m="${m}">${monthName(m, true)}</button>`).join('')}</div>
+    <section class="card">
+      <div class="grid2" style="grid-template-columns:1fr 1fr 1fr">
+        <div><div class="muted small">הכנסות</div><div class="ok-t" style="font-weight:700">${money(ms.income)}</div></div>
+        <div><div class="muted small">הוצאות</div><div style="font-weight:700">${money(ms.expense)}</div></div>
+        <div><div class="muted small">נטו</div><div class="${ms.net < 0 ? 'bad-t' : 'ok-t'}" style="font-weight:700">${money(ms.net, { plus: true })}</div></div>
+      </div>
+      ${ms.saving ? `<div class="src" style="margin-top:8px">הופקד לחיסכון: ${money(ms.saving)} (לא נספר כהוצאה)</div>` : ''}
+      ${!ms.count ? `<div class="src" style="margin-top:8px">אין תנועות לחודש הזה עדיין.</div>` : ''}
+    </section>
+
+    <div class="row" style="gap:8px;margin-bottom:6px">
+      <button class="btn block" data-act="import">⇪ ייבוא לאומי + מקס</button>
+      <button class="btn ghost" data-act="alltx">כל התנועות</button>
+    </div>
+
+    <div class="section-title">מעטפות – ${money(env.left)} נשאר מתוך ${money(env.budget)} <button class="link" data-act="budget">עריכה</button></div>
+    <section class="card">
+      ${env.list.map((e) => {
+        const cls = e.pct > 1 ? 'bad' : e.pct > 0.85 ? 'warn' : 'ok';
+        return `<div class="env" data-cat="${e.cat.id}">
+          <div class="row"><span>${e.cat.icon} ${esc(e.cat.name)}</span><span class="small"><b class="${e.left < 0 ? 'bad-t' : ''}">${money(e.left)}</b> <span class="muted">/ ${money(e.budget)}</span></span></div>
+          <div class="bar ${cls}"><span style="width:${clamp(e.pct * 100, 0, 100)}%"></span></div></div>`;
+      }).join('')}
+    </section>
+
+    <div class="section-title">קבועות החודש</div>
+    <section class="card">
+      ${fixed.map((f) => `<div class="item" data-cat="${f.cat.id}"><span class="ic">${f.cat.icon}</span><div class="main"><div class="t">${esc(f.cat.name)}</div><div class="s">צפוי ${money(f.expected)}${f.cat.until ? ` · עד ${monthName(f.cat.until, true)}` : ''}</div></div>
+        <span class="amt ${f.paid >= f.expected * 0.95 ? 'ok-t' : 'muted'}">${f.paid ? money(f.paid) : 'טרם'}</span></div>`).join('')}
+    </section>
+
+    ${others.length ? `<div class="section-title">עוד הוצאות החודש</div><section class="card">${others.map(([k, v]) => `<div class="item" data-cat="${k}"><span class="ic">${cm[k]?.icon || '•'}</span><div class="main"><div class="t">${esc(cm[k]?.name || k)}</div></div><span class="amt">${money(v)}</span></div>`).join('')}</section>` : ''}
+  `;
+  view.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { moneyMonth = b.dataset.m; render(); }));
+  view.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => openTxList({ cat: b.dataset.cat, month: moneyMonth })));
+  view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => ({ import: openImport, alltx: () => openTxList({}), budget: openBudget })[b.dataset.act]()));
+}
+
+function txRow(t, cm) {
+  const c = cm[t.cat] || { icon: '❔', name: 'לא מסווג' };
+  return `<div class="item" data-tx="${t.id}"><span class="ic">${c.icon}</span><div class="main"><div class="t">${esc(t.desc)}</div>
+    <div class="s">${fmtDate(t.date)} · ${esc(c.name)}${t.source === 'manual' ? ' · ידני' : t.card ? ' · ' + esc(t.card) : ''}${t.excluded ? ' · לא נספר' : ''}</div></div>
+    <span class="amt ${t.amount > 0 ? 'pos' : ''}">${money(t.amount, { cents: true, plus: true })}</span></div>`;
+}
+
+function openTxList({ cat, month, id } = {}) {
+  const s = getState();
+  const cm = calc.cats(s);
+  let q = '';
+  const draw = (root) => {
+    let tx = s.transactions.filter((t) => !t.deleted);
+    if (id) tx = tx.filter((t) => t.id === id);
+    if (cat) tx = tx.filter((t) => t.cat === cat);
+    if (month) tx = tx.filter((t) => monthKey(t.date) === month);
+    if (q) tx = tx.filter((t) => t.desc.includes(q));
+    tx.sort((a, b) => (a.date < b.date ? 1 : -1));
+    const total = -sum(tx.filter((t) => !t.excluded), (t) => t.amount);
+    $('#txl', root).innerHTML = `<div class="src" style="margin:6px 0">${tx.length} תנועות · סה"כ ${money(total, { cents: true })}</div>` +
+      (tx.slice(0, 300).map((t) => txRow(t, cm)).join('') || '<div class="empty">אין תנועות</div>');
+    root.querySelectorAll('[data-tx]').forEach((el) => (el.onclick = () => openTx(el.dataset.tx)));
+  };
+  openSheet(`<h3>${cat ? `${cm[cat]?.icon} ${esc(cm[cat]?.name)}` : 'תנועות'}${month ? ` · ${monthName(month)}` : ''}</h3>
+    <input class="in" id="q" placeholder="חיפוש לפי בית עסק…"><div id="txl"></div>`, (root) => {
+    draw(root);
+    $('#q', root).oninput = (e) => { q = e.target.value.trim(); draw(root); };
+  });
+}
+
+function catPicker(s, current, groups = ['variable', 'fixed', 'annual', 'dimona', 'income', 'saving', 'transfer', 'card_bill', 'uncat']) {
+  const order = groups;
+  const list = s.categories.filter((c) => !c.deleted && order.includes(c.group)).sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
+  return `<div class="chips" style="flex-wrap:wrap">${list.map((c) => `<button class="chip ${c.id === current ? 'on' : ''}" data-pick="${c.id}">${c.icon} ${esc(c.name)}</button>`).join('')}</div>`;
+}
+
+function openTx(txId) {
+  const s = getState();
+  const t = s.transactions.find((x) => x.id === txId);
+  if (!t) return;
+  let pick = t.cat;
+  const words = t.desc.split(/\s+/).slice(0, 2).join(' ');
+  openSheet(`<h3>${esc(t.desc)}</h3>
+    <div class="row"><span class="muted">${fmtDate(t.date)}${t.chargeDate ? ` · חיוב ${fmtDate(t.chargeDate)}` : ''} · ${t.source === 'leumi' ? 'עו"ש לאומי' : t.source === 'max' ? 'מקס' : 'ידני'}</span><b>${money(t.amount, { cents: true, plus: true })}</b></div>
+    ${t.excluded ? `<div class="alert warn" style="margin-top:10px"><span class="ai">ℹ</span><span>${esc(t.excludedWhy || 'לא נספר')}</span></div>` : ''}
+    <label class="f">קטגוריה</label>${catPicker(s, t.cat)}
+    <label class="f"><input type="checkbox" id="rule" checked> לסווג ככה גם בעתיד כל תנועה עם "<span id="rw">${esc(words)}</span>"</label>
+    <label class="f">הערה</label><input class="in" id="note" value="${esc(t.note || '')}">
+    <div class="row" style="margin-top:14px;gap:8px"><button class="btn block" id="save">שמירה</button>
+    ${t.source === 'manual' ? '<button class="btn danger" id="del">מחיקה</button>' : ''}</div>`, (root) => {
+    root.querySelectorAll('[data-pick]').forEach((b) => (b.onclick = () => { pick = b.dataset.pick; root.querySelectorAll('[data-pick]').forEach((x) => x.classList.toggle('on', x === b)); }));
+    $('#save', root).onclick = () => {
+      const mkRule = $('#rule', root).checked && pick !== t.cat;
+      update((st) => {
+        const tx = st.transactions.find((x) => x.id === txId);
+        tx.cat = pick; tx.note = $('#note', root).value; touch(tx);
+        if (mkRule) {
+          st.rules.push(touch({ id: uid(), match: words, cat: pick }));
+          for (const o of st.transactions) if (!o.deleted && o.cat === 'uncat' && o.desc.includes(words)) { o.cat = pick; touch(o); }
+        }
+      });
+      closeSheet(); toast(mkRule ? 'נשמר + נוצר כלל לפעם הבאה' : 'נשמר');
+    };
+    const d = $('#del', root);
+    if (d) d.onclick = () => { update((st) => { const tx = st.transactions.find((x) => x.id === txId); tx.deleted = true; touch(tx); }); closeSheet(); toast('נמחק'); };
+  });
+}
+
+function openQuickAdd(preset = {}) {
+  const s = getState();
+  let kind = preset.kind || 'expense';
+  let pick = preset.cat || 'super';
+  openSheet(`<h3>תנועה מהירה</h3>
+    <div class="seg" id="kind"><button data-k="expense" class="on">הוצאה</button><button data-k="income">הכנסה</button></div>
+    <label class="f">סכום (₪)</label><input class="in" id="amt" inputmode="decimal" placeholder="0" style="font-size:28px;font-weight:700;direction:ltr;text-align:right">
+    <label class="f">על מה</label><input class="in" id="desc" placeholder="למשל: שופרסל">
+    <label class="f">קטגוריה</label><div id="cp"></div>
+    <label class="f">תאריך</label><input class="in" id="date" type="date" value="${todayISO()}">
+    <button class="btn block" id="add" style="margin-top:16px">הוספה</button>
+    <p class="src">תנועה ידנית תוחלף אוטומטית כשהתנועה תגיע בייבוא מהבנק או ממקס.</p>`, (root) => {
+    const drawCats = () => {
+      $('#cp', root).innerHTML = catPicker(s, pick, kind === 'income' ? ['income'] : ['variable', 'fixed', 'annual', 'dimona']);
+      root.querySelectorAll('[data-pick]').forEach((b) => (b.onclick = () => { pick = b.dataset.pick; drawCats(); }));
+    };
+    drawCats();
+    root.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => {
+      kind = b.dataset.k; root.querySelectorAll('[data-k]').forEach((x) => x.classList.toggle('on', x === b));
+      pick = kind === 'income' ? 'in_other' : 'super'; drawCats();
+    }));
+    setTimeout(() => $('#amt', root).focus(), 250);
+    $('#add', root).onclick = () => {
+      const a = toAg(String($('#amt', root).value).replace(',', '.'));
+      if (!a) return toast('חסר סכום');
+      const desc = $('#desc', root).value.trim() || calc.cats(s)[pick]?.name;
+      update((st) => st.transactions.push(touch({ id: 'm' + uid(), date: $('#date', root).value, amount: kind === 'income' ? a : -a, desc, cat: pick, source: 'manual' })));
+      closeSheet(); toast('נוסף ✓');
+    };
+  });
+}
+
+function openBudget() {
+  const s = getState();
+  const list = s.categories.filter((c) => !c.deleted && ['variable', 'fixed', 'dimona'].includes(c.group));
+  const avg = calc.actualAverages(s);
+  openSheet(`<h3>תקציב חודשי</h3>
+    ${avg ? `<p class="src">ממוצע בפועל (${avg.months.map((m) => monthName(m, true)).join(', ')}): משתנות ${money(avg.variable)}, קבועות ${money(avg.fixed)}</p>` : '<p class="src">אחרי ייבוא ראשון יופיע כאן הממוצע בפועל להשוואה.</p>'}
+    <table class="t"><tr><th>קטגוריה</th><th>₪ לחודש</th></tr>
+    ${list.map((c) => `<tr><td>${c.icon} ${esc(c.name)}${c.src ? `<div class="src">${esc(c.src)}</div>` : ''}</td><td style="width:110px"><input class="in" data-b="${c.id}" inputmode="numeric" value="${Math.round(c.budget / 100)}" style="padding:8px;direction:ltr"></td></tr>`).join('')}
+    </table><button class="btn block" id="sv" style="margin-top:14px">שמירה</button>`, (root) => {
+    $('#sv', root).onclick = () => {
+      update((st) => root.querySelectorAll('[data-b]').forEach((i) => { const c = st.categories.find((x) => x.id === i.dataset.b); const v = toAg(i.value); if (c.budget !== v) { c.budget = v; touch(c); } }));
+      closeSheet(); toast('התקציב עודכן');
+    };
+  });
+}
+
+/* ---------------- IMPORT ---------------- */
+function openImport() {
+  openSheet(`<h3>ייבוא חודשי</h3>
+    <ol class="muted" style="line-height:1.9;padding-inline-start:18px;margin-top:0">
+      <li>לאומי: חשבון ← תנועות בעו"ש ← ייצוא ל-Excel (מתחילת השנה)</li>
+      <li>מקס: פירוט עסקאות ← ייצוא ל-Excel (מתחילת השנה)</li>
+      <li>לבחור את שני הקבצים יחד ↓</li>
+    </ol>
+    <label class="btn block" style="display:block;text-align:center">בחירת קבצים<input type="file" id="files" multiple accept=".xls,.xlsx,.csv,.html,.htm" hidden></label>
+    <div id="rep" style="margin-top:14px"></div>
+    <p class="src">הקבצים נקראים בתוך הטלפון בלבד. מספרי חשבון וכרטיס מוסתרים ולא נשמרים. ייבוא חוזר של אותו קובץ לא יוצר כפילויות.</p>`, (root) => {
+    $('#files', root).onchange = async (e) => {
+      const files = [...e.target.files];
+      if (!files.length) return;
+      $('#rep', root).innerHTML = '<div class="muted">קורא ובודק…</div>';
+      try {
+        const p = await prepareImport(getState(), files);
+        showImportReport(root, p);
+      } catch (err) { $('#rep', root).innerHTML = `<div class="alert bad">שגיאה: ${esc(err.message)}</div>`; }
+    };
+  });
+}
+
+function showImportReport(root, p) {
+  const lines = describeCheck(p.checks);
+  const critical = (p.checks.balance && !p.checks.balance.pass) || (p.checks.cards && !p.checks.cards.ok);
+  const cov = Object.entries(p.checks.coverage).map(([k, v]) => `${k === 'leumi' ? 'עו"ש' : 'מקס'}: ${fmtDate(v.from)}–${fmtDate(v.to)} (${v.count})`).join(' · ');
+  $('#rep', root).innerHTML = `
+    ${p.report.warnings.map((w) => `<div class="alert warn"><span class="ai">!</span><span>${esc(w)}</span></div>`).join('')}
+    <div class="card" style="margin:0 0 10px">
+      <h2>דוח התאמה</h2>
+      <div class="small muted">${cov || 'לא נמצאו תנועות'}</div>
+      <hr class="sep">
+      <div class="stack small">
+        <div>חדשות: <b>${p.fresh.length}</b> · כבר קיימות (דולגו): ${p.dup}</div>
+        <div>דביט שנספר פעם אחת (הוסר מצד מקס): ${p.debitMatched}${p.debitUnmatched ? ` · דביט בלי התאמה בעו"ש: ${p.debitUnmatched}` : ''}</div>
+        ${lines.map((l) => `<div class="${l.ok ? 'ok-t' : 'bad-t'}">${l.ok ? '✓' : '✗'} ${esc(l.t)}</div>`).join('') || '<div class="muted">בדיקות יתרה/כרטיס ירוצו כשיש עמודת יתרה וקובץ מקס.</div>'}
+        <div>לא מסווגות: ${p.uncat.length}</div>
+        ${p.latestBalance ? `<div>יתרת עו"ש אחרונה: <b>${money(p.latestBalance.amount, { cents: true })}</b> (${fmtDate(p.latestBalance.date)})</div>` : ''}
+      </div>
+      ${critical ? '<div class="alert bad" style="margin-top:10px"><span class="ai">✗</span><span>בדיקת אמינות נכשלה. אפשר לשמור, אבל המספרים יסומנו "לא מאומת" עד שנמצא את הפער (בדרך כלל: קובץ מקס לא מכסה את כל התקופה).</span></div>' : ''}
+    </div>
+    <button class="btn block" id="commit" ${p.fresh.length || p.latestBalance ? '' : 'disabled'}>שמירה (${p.fresh.length} תנועות)</button>`;
+  $('#commit', root).onclick = () => {
+    update((st) => {
+      for (const r of p.fresh) {
+        const { order, sheet, file, balance, ...tx } = r;
+        // תנועה ידנית תואמת מוחלפת בתנועה מהבנק
+        const man = st.transactions.find((m) => m.source === 'manual' && !m.deleted && m.amount === tx.amount && Math.abs(new Date(m.date) - new Date(tx.date)) <= 3 * 86400000);
+        if (man && !tx.excluded) { man.deleted = true; man.note = 'הוחלף בייבוא'; touch(man); tx.cat = man.cat !== 'uncat' ? man.cat : tx.cat; }
+        st.transactions.push(touch(tx));
+      }
+      st.settings.cardLabels = p.cardLabels; touch(st.settings);
+      if (p.latestBalance && p.latestBalance.date >= st.accounts.checking.asOf) {
+        Object.assign(st.accounts.checking, { balance: p.latestBalance.amount, asOf: p.latestBalance.date, note: 'מהייבוא' }); touch(st.accounts.checking);
+      }
+      st.imports.push(touch({ id: uid(), date: todayISO(), files: p.report.files, added: p.fresh.length, checks: { balance: p.checks.balance, cards: p.checks.cards && { total: p.checks.cards.total, pass: p.checks.cards.pass } } }));
+    });
+    closeSheet();
+    toast(`נשמרו ${p.fresh.length} תנועות`);
+    if (p.uncat.length) setTimeout(openUncat, 400);
+  };
+}
+
+function openUncat() {
+  const s = getState();
+  const list = s.transactions.filter((t) => !t.deleted && !t.excluded && t.cat === 'uncat').sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+  if (!list.length) return toast('אין תנועות לא מסווגות');
+  openTx(list[0].id);
+}
+
+/* ---------------- TASKS ---------------- */
+function taskRow(t) {
+  const d = t.due ? daysUntil(t.due) : null;
+  const tag = t.done ? '' : d == null ? '' : d < 0 ? `<span class="tag bad">באיחור ${-d} ימים</span>` : d === 0 ? '<span class="tag warn">היום</span>' : d <= 7 ? `<span class="tag warn">עוד ${d} ימים</span>` : `<span class="tag">${fmtDate(t.due)}</span>`;
+  return `<div class="task ${t.done ? 'done' : ''}"><button class="check" data-done="${t.id}" aria-label="סימון כבוצע">${t.done ? '✓' : ''}</button>
+    <div class="main" data-task="${t.id}" style="cursor:pointer;flex:1"><div class="t">${esc(t.title)}</div>
+    <div class="s muted small">${t.owner ? esc(t.owner) : ''}${t.area ? ' · ' + esc(t.area) : ''}${t.recurring ? ' · חודשי 🔁' : ''} ${tag}</div></div></div>`;
+}
+function bindTasks(root) {
+  root.querySelectorAll('[data-done]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); toggleTask(b.dataset.done); }));
+  root.querySelectorAll('[data-task]').forEach((b) => (b.onclick = () => openTask(b.dataset.task)));
+}
+function toggleTask(id) {
+  update((st) => {
+    const t = st.tasks.find((x) => x.id === id);
+    t.done = !t.done; touch(t);
+    if (t.done && t.recurring === 'monthly' && t.due) {
+      const nextDue = addMonths(monthKey(t.due), 1) + t.due.slice(7);
+      if (!st.tasks.some((x) => !x.deleted && x.title === t.title && x.due === nextDue)) st.tasks.push(touch({ ...t, id: uid(), due: nextDue, done: false }));
+    }
+  });
+}
+
+function tasksView(s) {
+  const today = todayISO();
+  let list = s.tasks.filter((t) => !t.deleted);
+  if (taskFilter === 'open') list = list.filter((t) => !t.done);
+  if (taskFilter === 'me') list = list.filter((t) => !t.done && t.owner === config.me);
+  if (taskFilter === 'other') list = list.filter((t) => !t.done && t.owner && t.owner !== config.me);
+  if (taskFilter === 'done') list = list.filter((t) => t.done);
+  list.sort((a, b) => ((a.due || '9') < (b.due || '9') ? -1 : 1));
+  const groups = taskFilter === 'done' ? [['הושלמו', list]] : [
+    ['באיחור', list.filter((t) => t.due && t.due < today)],
+    ['השבוע', list.filter((t) => t.due && t.due >= today && daysUntil(t.due) <= 7)],
+    ['החודש', list.filter((t) => t.due && daysUntil(t.due) > 7 && daysUntil(t.due) <= 31)],
+    ['בהמשך', list.filter((t) => !t.due || daysUntil(t.due) > 31)],
+  ];
+  const other = s.settings.names.find((n) => n !== config.me) || 'בן/בת הזוג';
+  view.innerHTML = `
+    <div class="chips" style="margin-bottom:6px">
+      ${[['open', 'פתוחות'], ['me', 'שלי'], ['other', `של ${other}`], ['done', 'הושלמו']].map(([k, l]) => `<button class="chip ${taskFilter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}
+    </div>
+    <button class="btn block" id="newTask" style="margin:8px 0 4px">+ משימה חדשה</button>
+    ${groups.filter(([, l]) => l.length).map(([title, l]) => `<div class="section-title">${title} <span class="muted small">${l.length}</span></div><section class="card">${l.map(taskRow).join('')}</section>`).join('') || '<div class="empty">אין משימות כאן</div>'}`;
+  view.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { taskFilter = b.dataset.f; render(); }));
+  $('#newTask').onclick = () => openTask(null);
+  bindTasks(view);
+}
+
+function openTask(id) {
+  const s = getState();
+  const t = id ? s.tasks.find((x) => x.id === id) : { title: '', due: '', owner: config.me, area: '', note: '' };
+  openSheet(`<h3>${id ? 'משימה' : 'משימה חדשה'}</h3>
+    <label class="f">מה צריך לעשות</label><input class="in" id="tt" value="${esc(t.title)}">
+    <div class="grid2"><div><label class="f">עד מתי</label><input class="in" id="td" type="date" value="${t.due || ''}"></div>
+    <div><label class="f">מי</label><select class="in" id="to">${[...s.settings.names, 'שנינו'].map((n) => `<option ${n === t.owner ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+    <label class="f">הערה</label><textarea class="in" id="tn" rows="3">${esc(t.note || '')}</textarea>
+    <label class="f"><input type="checkbox" id="tr" ${t.recurring ? 'checked' : ''}> חוזרת כל חודש</label>
+    <div class="row" style="gap:8px;margin-top:14px"><button class="btn block" id="ts">שמירה</button>
+    ${id ? '<button class="btn ghost" id="tc" title="הוספה ליומן Google">📅 ליומן</button><button class="btn danger" id="tx">מחיקה</button>' : ''}</div>`, (root) => {
+    $('#ts', root).onclick = () => {
+      const data = { title: $('#tt', root).value.trim(), due: $('#td', root).value, owner: $('#to', root).value, note: $('#tn', root).value, recurring: $('#tr', root).checked ? 'monthly' : '' };
+      if (!data.title) return toast('חסרה כותרת');
+      update((st) => { if (id) { Object.assign(st.tasks.find((x) => x.id === id), data); touch(st.tasks.find((x) => x.id === id)); } else st.tasks.push(touch({ id: uid(), done: false, area: '', ...data })); });
+      closeSheet(); toast('נשמר');
+    };
+    if (id) {
+      $('#tx', root).onclick = () => { update((st) => { const x = st.tasks.find((y) => y.id === id); x.deleted = true; touch(x); }); closeSheet(); };
+      $('#tc', root).onclick = async () => {
+        if (!t.due) return toast('צריך תאריך כדי להוסיף ליומן');
+        try { await api('calendar', { task: t }); toast('נוסף ליומן Google עם תזכורת ✓'); } catch (e) { toast(e.message === 'not_configured' ? 'צריך קודם לחבר את Google Sheets בהגדרות' : 'לא הצלחתי: ' + e.message); }
+      };
+    }
+  });
+}
+
+/* ---------------- FUTURE ---------------- */
+function future(s) {
+  const sc = sandbox || s.scenario;
+  const base = calc.forecast(s);
+  const f = sandbox ? calc.forecast(s, sandbox) : base;
+  const goals = s.goals.filter((g) => !g.deleted).sort((a, b) => a.priority - b.priority);
+  const monthsOpts = (sel) => { const out = []; for (let m = thisMonth(); m <= calc.horizonEnd(s); m = addMonths(m, 1)) out.push(`<option value="${m}" ${m === sel ? 'selected' : ''}>${monthName(m)}</option>`); return out.join(''); };
+  const slider = (key, label, max, step) => `<label class="f">${label}: <b class="money" id="v_${key}">${nis(sc[key])}</b></label><input type="range" data-s="${key}" min="0" max="${max}" step="${step}" value="${Math.round(sc[key] / 100)}">`;
+  const cover = calc.coverMonths(s);
+
+  view.innerHTML = `
+    <div class="section-title" style="margin-top:4px">מטרות</div>
+    ${goals.map((g) => {
+      const p = g.target ? clamp(g.saved / g.target, 0, 1) : 0;
+      return `<section class="card" data-goal="${g.id}" style="cursor:pointer"><div class="row">
+        <div class="ring" style="--p:${Math.round(p * 100)}"><div>${g.icon}</div></div>
+        <div style="flex:1"><div style="font-weight:700">${g.priority}. ${esc(g.name)}</div>
+        <div class="muted small">${g.target ? `${money(g.saved)} מתוך ${money(g.target)} · ` : 'חסר סכום יעד · '}עד ${monthName(g.due)}</div>
+        <div class="src">${esc(g.note || '')}</div></div></div></section>`;
+    }).join('')}
+
+    <div class="section-title">תחזית כרית עד ${monthName(calc.horizonEnd(s))} ${sandbox ? '<span class="tag warn">מה-אם (לא נשמר)</span>' : ''}</div>
+    <section class="card">
+      <div class="grid2" style="margin-bottom:10px">
+        <div class="kpi"><div class="k">שפל צפוי</div><div class="v ${f.low.cushion < s.settings.floor ? 'warn-t' : 'ok-t'}">${money(f.low.cushion)}</div><div class="src">${monthName(f.low.ym)}</div></div>
+        <div class="kpi"><div class="k">רצפה</div><div class="v">${money(s.settings.floor)}</div><div class="src">${f.floorBreak ? 'נשברת ב' + monthName(f.floorBreak.ym) : 'מחזיקה ✓'}</div></div>
+      </div>
+      ${cushionChart(f.months, s.settings.floor, { compare: sandbox ? base.months : null })}
+      <div class="legend"><span><i style="background:var(--gold)"></i>${sandbox ? 'מה-אם' : 'תחזית'}</span>${sandbox ? '<span><i style="background:var(--ink3)"></i>התוכנית</span>' : ''}<span><i style="background:var(--bad)"></i>רצפה</span></div>
+      <div class="src" style="margin-top:6px">היום הכרית מכסה ${cover.toFixed(1)} חודשי הוצאה חיונית. דמי לידה (הערכה, לאמת מול ביטוח לאומי): ${f.maternity.daily} ₪ ליום · ${esc(f.maternity.basis)}.</div>
+      <button class="link" id="fcTable" style="margin-top:6px">פירוט חודש-חודש ←</button>
+    </section>
+
+    <div class="section-title">מה אם…</div>
+    <section class="card">
+      <label class="f">${esc(calc.partner(s))}${s.settings.dueDate ? ' עד הלידה' : ''}</label>
+      <div class="seg" id="noam">${[['none', 'בלי הכנסה'], ['job', 'משרה'], ['unemployment', 'אבטלה'], ['business', 'עסק']].map(([k, l]) => `<button data-n="${k}" class="${sc.noamMode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${sc.noamMode === 'job' || sc.noamMode === 'business' ? `${slider('noamAmount', 'נטו לחודש', 9000, 100)}<label class="f">מתחילה ב</label><select class="in" data-sel="noamStart">${monthsOpts(sc.noamStart)}</select>` : ''}
+      ${slider('reserves', 'מילואים בממוצע לחודש', 12000, 250)}
+      ${slider('excellence', 'הפקדה לתיק ההשקעות', 2000, 100)}
+      ${slider('carExtra', 'רכב – תוספת על הרכב הישן', 30000, 1000)}
+      <label class="f">קונים רכב ב</label><select class="in" data-sel="carMonth">${monthsOpts(sc.carMonth)}</select>
+      ${slider('peresMonthly', 'שכר לימוד לחודש', 2000, 50)}
+      <label class="f">הוצאות משתנות</label>
+      <div class="seg" id="vm"><button data-v="budget" class="${sc.variableMode === 'budget' ? 'on' : ''}">לפי תקציב (${money(calc.forecast(s, { variableMode: 'budget' }).variable)})</button><button data-v="actual" class="${sc.variableMode === 'actual' ? 'on' : ''}">כמו בפועל (${money(sc.variableActual)})</button></div>
+      ${sandbox ? `<div class="row" style="gap:8px;margin-top:14px"><button class="btn block" id="keep">לשמור כתוכנית</button><button class="btn ghost" id="undo">ביטול</button></div>` : ''}
+    </section>
+
+    <div class="section-title">אפשר להרשות?</div>
+    <section class="card">
+      <div class="grid2"><div><label class="f">סכום (₪)</label><input class="in" id="ca" inputmode="decimal" placeholder="1,800"></div>
+      <div><label class="f">תשלומים</label><input class="in" id="cp" inputmode="numeric" value="1"></div></div>
+      <label class="f">קטגוריה</label><select class="in" id="cc">${s.categories.filter((c) => ['variable', 'annual'].includes(c.group) && !c.deleted).map((c) => `<option value="${c.id}">${c.icon} ${esc(c.name)}</option>`).join('')}</select>
+      <button class="btn block" id="cgo" style="margin-top:12px">בדיקה</button>
+      <div id="cres" style="margin-top:12px"></div>
+    </section>
+
+    <div class="section-title">שווי ונכסים <button class="link" id="accEdit">עדכון</button></div>
+    <section class="card">${Object.values(s.accounts).map((a) => `<div class="item" style="cursor:default"><div class="main"><div class="t">${esc(a.name)}</div><div class="s">נכון ל-${fmtDate(a.asOf)}${a.note ? ' · ' + esc(a.note) : ''}</div></div><span class="amt">${money(a.balance)}</span></div>`).join('')}
+      <div class="row" style="margin-top:8px"><b>שווי נקי (הערכה)</b><b class="gold-t">${money(sum(Object.values(s.accounts), (a) => a.balance))}</b></div></section>`;
+
+  const setSand = (k, v) => { sandbox = { ...(sandbox || s.scenario), [k]: v }; render(); };
+  view.querySelectorAll('[data-s]').forEach((r) => {
+    r.oninput = () => { $('#v_' + r.dataset.s).textContent = nis(toAg(r.value)); };
+    r.onchange = () => setSand(r.dataset.s, toAg(r.value));
+  });
+  view.querySelectorAll('[data-sel]').forEach((r) => (r.onchange = () => setSand(r.dataset.sel, r.value)));
+  view.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => setSand('noamMode', b.dataset.n)));
+  view.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => setSand('variableMode', b.dataset.v)));
+  view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
+  const keep = $('#keep'); if (keep) keep.onclick = () => { const sb = sandbox; sandbox = null; update((st) => { Object.assign(st.scenario, sb); touch(st.scenario); }); toast('התוכנית עודכנה'); };
+  const undo = $('#undo'); if (undo) undo.onclick = () => { sandbox = null; render(); };
+  $('#fcTable').onclick = () => openForecastTable(f);
+  $('#accEdit').onclick = openBalances;
+  $('#cgo').onclick = () => {
+    const a = toAg(String($('#ca').value).replace(/,/g, ''));
+    if (!a) return;
+    const r = calc.canAfford(getState(), { amount: a, payments: Math.max(1, Number($('#cp').value) || 1), cat: $('#cc').value });
+    $('#cres').innerHTML = `<div class="alert ${r.verdict}"><span class="ai">${r.verdict === 'ok' ? '✓' : r.verdict === 'warn' ? '!' : '✗'}</span><span><b>${esc(r.text)}</b><br>
+      ${r.envelope ? `מעטפת ${esc(r.envelope.cat.name)}: נשאר ${money(r.envelope.left)} החודש. ` : ''}שפל הכרית: ${money(r.lowBefore.cushion)} ← ${money(r.lowAfter.cushion)}.</span></div>`;
+  };
+}
+
+function openForecastTable(f) {
+  openSheet(`<h3>פירוט חודש-חודש</h3>
+    <table class="t"><tr><th>חודש</th><th>נכנס</th><th>יוצא</th><th>כרית</th></tr>
+    ${f.months.map((m) => `<tr data-fm="${m.ym}" style="cursor:pointer"><td>${monthName(m.ym, true)}</td><td>${money(m.income)}</td><td>${money(m.expense)}</td><td class="${m.cushion < getState().settings.floor ? 'warn-t' : ''}"><b>${money(m.cushion)}</b></td></tr>`).join('')}
+    </table><div id="fmd" style="margin-top:12px"></div><p class="src">ההנחות: המשכורת הקבועה לפי החודש החלש, מילואים לא בבסיס, הכנסת בן/בת הזוג לפי הבחירה. משכורת נכנסת בחודש שאחרי העבודה. דמי לידה בתשלום אחד חודשיים אחרי הלידה (הערכה).</p>`, (root) => {
+    root.querySelectorAll('[data-fm]').forEach((tr) => (tr.onclick = () => {
+      const m = f.months.find((x) => x.ym === tr.dataset.fm);
+      $('#fmd', root).innerHTML = `<div class="card"><h2>${monthName(m.ym)}</h2>${m.inc.map(([l, v]) => `<div class="row small"><span>${esc(l)}</span><span class="ok-t">${money(v)}</span></div>`).join('')}<hr class="sep">${m.exp.map(([l, v]) => `<div class="row small"><span>${esc(l)}</span><span>${money(-v)}</span></div>`).join('')}</div>`;
+    }));
+  });
+}
+
+function openGoal(id) {
+  const s = getState();
+  const g = s.goals.find((x) => x.id === id);
+  openSheet(`<h3>${g.icon} ${esc(g.name)}</h3>
+    <div class="grid2"><div><label class="f">יעד (₪)</label><input class="in" id="gt" inputmode="numeric" value="${Math.round(g.target / 100)}"></div>
+    <div><label class="f">כבר בצד (₪)</label><input class="in" id="gs" inputmode="numeric" value="${Math.round(g.saved / 100)}"></div></div>
+    <label class="f">עד חודש</label><input class="in" id="gd" type="month" value="${g.due}">
+    <label class="f">הערה</label><textarea class="in" id="gn" rows="3">${esc(g.note || '')}</textarea>
+    <button class="btn block" id="gsv" style="margin-top:14px">שמירה</button>`, (root) => {
+    $('#gsv', root).onclick = () => {
+      update((st) => { const x = st.goals.find((y) => y.id === id); Object.assign(x, { target: toAg($('#gt', root).value), saved: toAg($('#gs', root).value), due: $('#gd', root).value, note: $('#gn', root).value }); touch(x);
+        if (id === 'g_car') { st.scenario.carExtra = x.target; touch(st.scenario); } });
+      closeSheet(); toast('נשמר');
+    };
+  });
+}
+
+function openBalances() {
+  const s = getState();
+  openSheet(`<h3>עדכון יתרות</h3><p class="src">עו"ש מתעדכן לבד מהייבוא. כאן אפשר לעדכן ידנית (למשל אחרי העברה מהכרית).</p>
+    ${Object.entries(s.accounts).map(([k, a]) => `<label class="f">${esc(a.name)} <span class="src">(נכון ל-${fmtDate(a.asOf)})</span></label><input class="in" data-acc="${k}" inputmode="decimal" value="${(a.balance / 100).toFixed(2)}" style="direction:ltr;text-align:right">`).join('')}
+    <button class="btn block" id="bs" style="margin-top:14px">שמירה (תאריך: היום)</button>`, (root) => {
+    $('#bs', root).onclick = () => {
+      update((st) => root.querySelectorAll('[data-acc]').forEach((i) => { const a = st.accounts[i.dataset.acc]; const v = toAg(i.value); if (v !== a.balance) { a.balance = v; a.asOf = todayISO(); a.note = 'עודכן ידנית'; touch(a); } }));
+      closeSheet(); toast('היתרות עודכנו');
+    };
+  });
+}
+
+/* ---------------- ADVISOR ---------------- */
+let busy = false;
+function advisorView(s) {
+  if (!config.hasAi) return freeAdvisorView(s);
+  const ready = config.url && config.code;
+  const shown = (s.chat || []).filter((m) => m.show);
+  view.innerHTML = `
+    ${!ready ? `<div class="alert warn"><span class="ai">✦</span><span>היועץ צריך חיבור לשרת (Google Apps Script) ומפתח Claude. <button class="link" id="goSet">להגדרות ←</button></span></div>` : ''}
+    <section class="card" style="background:linear-gradient(160deg,rgba(217,181,108,.12),transparent)">
+      <div style="font-family:var(--serif);font-size:19px;font-weight:700">היועץ של הבית ✦</div>
+      <div class="muted small" style="margin-top:4px">עונה לפי הנתונים שלכם. כל מספר מחושב בקוד של האפליקציה ומוצג מאיפה הגיע. לא יועץ מורשה; זכויות – לאמת מול ביטוח לאומי / רו"ח.</div>
+    </section>
+    <div class="chips" style="margin-bottom:12px">${QUICK.map((q, i) => `<button class="chip" data-q="${i}">${esc(q)}</button>`).join('')}</div>
+    <div class="chat" id="chat">${shown.map((m) => `<div class="msg ${m.role === 'user' ? 'me' : 'ai'}">${fmtAi(m.text)}${m.tools?.length ? `<div class="tools">חושב בקוד: ${m.tools.map(toolName).join(' · ')}</div>` : ''}</div>`).join('') || '<div class="empty">שאלו כל דבר על הכסף של הבית.</div>'}
+      ${busy ? '<div class="msg ai"><span class="typing"><i></i><i></i><i></i></span> <span class="muted small" id="step">חושב…</span></div>' : ''}</div>
+    <div class="composer"><textarea class="in" id="qin" rows="1" placeholder="למשל: אפשר לקנות עגלה ב-₪1,800 החודש?"></textarea><button class="btn" id="send" ${busy || !ready ? 'disabled' : ''}>שלח</button></div>
+    ${shown.length ? '<button class="link" id="clr" style="margin-top:10px">ניקוי השיחה</button>' : ''}`;
+  const gs = $('#goSet'); if (gs) gs.onclick = openSettings;
+  view.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => send(QUICK[b.dataset.q])));
+  $('#send').onclick = () => send($('#qin').value);
+  const clr = $('#clr'); if (clr) clr.onclick = () => update((st) => { st.chat = []; }, {});
+  const c = $('#chat'); c.lastElementChild?.scrollIntoView({ block: 'end' });
+}
+/** יועץ חינמי: האפליקציה מחשבת את המספרים, מעתיקה שאלה+נתונים, ופותחת את Claude שכבר יש לכם (בלי מפתח API). */
+function freeAdvisorView(s) {
+  const link = s.settings.claudeUrl || 'https://claude.ai/new';
+  view.innerHTML = `
+    <section class="card" style="background:linear-gradient(160deg,rgba(217,181,108,.12),transparent)">
+      <div style="font-family:var(--serif);font-size:19px;font-weight:700">היועץ של הבית ✦</div>
+      <div class="muted small" style="margin-top:6px;line-height:1.6">בוחרים שאלה ← האפליקציה מחשבת את המספרים העדכניים ומעתיקה אותם יחד עם השאלה ← נפתח Claude ← מדביקים ושולחים. בחינם, דרך המנוי שכבר יש לכם.</div>
+    </section>
+    <div class="section-title">שאלות מוכנות</div>
+    <section class="card stack">${QUICK.map((q, i) => `<button class="opt" data-fq="${i}"><b>${esc(q)}</b></button>`).join('')}</section>
+    <div class="section-title">או שאלה משלך</div>
+    <section class="card"><textarea class="in" id="fqin" rows="3" placeholder="למשל: אפשר לקנות עגלה ב-₪1,800 החודש?"></textarea>
+      <button class="btn block" id="fqgo" style="margin-top:10px">העתקה ופתיחת Claude</button>
+      <label class="f">קישור לפרויקט "יועץ כלכלת הבית" ב-Claude (לא חובה)</label>
+      <input class="in" id="curl" value="${esc(s.settings.claudeUrl || '')}" placeholder="https://claude.ai/project/…" style="direction:ltr">
+      <p class="src">עם קישור לפרויקט, Claude יכיר גם את כל ההיסטוריה והמסמכים שלכם. המספרים בהודעה מחושבים באפליקציה – Claude רק מסביר.</p></section>`;
+  const go = async (q) => {
+    if (!q.trim()) return toast('כתבו שאלה');
+    const text = snapshotPrompt({ ...getState(), _me: config.me }, q.trim());
+    try { await navigator.clipboard.writeText(text); toast('הועתק ✓ – הדביקו ב-Claude ושלחו'); }
+    catch { openSheet(`<h3>העתיקו את הטקסט</h3><textarea class="in" rows="12">${esc(text)}</textarea>`); }
+    setTimeout(() => window.open(link, '_blank'), 600);
+  };
+  view.querySelectorAll('[data-fq]').forEach((b) => (b.onclick = () => go(QUICK[b.dataset.fq])));
+  $('#fqgo').onclick = () => go($('#fqin').value);
+  $('#curl').onchange = (e) => update((st) => { st.settings.claudeUrl = e.target.value.trim(); touch(st.settings); });
+}
+
+const toolName = (t) => ({ get_overview: 'תמונת מצב', query_transactions: 'חיפוש תנועות', month_summary: 'סיכום חודש', run_forecast: 'תחזית', can_afford: 'אפשר להרשות', add_task: 'הוספת משימה' })[t] || t;
+function fmtAi(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#+\s*(.+)$/gm, '<b>$1</b>'); }
+
+async function send(text) {
+  text = (text || '').trim();
+  if (!text || busy) return;
+  const s = getState();
+  const history = (s.chat || []).filter((m) => m.api).slice(-6).map((m) => m.api).flat(); // 6 החלפות אחרונות – חוסך עלות
+  update((st) => { st.chat = st.chat || []; st.chat.push({ role: 'user', text, show: true }); }, {});
+  busy = true; render();
+  try {
+    const r = await ask({ ...getState(), _me: config.me }, history, text, {
+      onStep: (n) => { const el = $('#step'); if (el) el.textContent = toolName(n) + '…'; },
+      addTask: (t) => update((st) => st.tasks.push(touch(t))),
+    });
+    // שומרים את ההיסטוריה המלאה ל-API (כולל בלוקים של חשיבה וכלים) – חובה להחזיר אותה כמו שהיא
+    const newApi = r.messages.slice(history.length);
+    update((st) => { st.chat.push({ role: 'assistant', text: r.text, show: true, tools: [...new Set(r.used)], api: newApi }); st.chat = st.chat.slice(-40); }, {});
+  } catch (e) {
+    const msg = e.message === 'no_api_key' ? 'אין מפתח Claude בשרת. ראו docs/SETUP.md שלב 4.' : e.message === 'not_configured' ? 'צריך לחבר את השרת בהגדרות.' : 'שגיאה: ' + e.message;
+    update((st) => { st.chat.push({ role: 'assistant', text: msg, show: true }); }, {});
+  } finally { busy = false; render(); }
+}
+
+/* ---------------- SETTINGS ---------------- */
+function openSettings() {
+  const s = getState();
+  openSheet(`<h3>הגדרות</h3>
+    <label class="f">מי משתמש בטלפון הזה</label>
+    <div class="seg" id="me">${s.settings.names.map((n) => `<button data-me="${n}" class="${config.me === n ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <hr class="sep"><b>סנכרון עם Google Sheets</b>
+    <label class="f">כתובת השרת (Apps Script /exec)</label><input class="in" id="url" value="${esc(config.url)}" placeholder="https://script.google.com/macros/s/…/exec" style="direction:ltr">
+    <label class="f">קוד משפחתי</label><input class="in" id="code" type="password" value="${esc(config.code)}" style="direction:ltr">
+    <div class="row" style="gap:8px;margin-top:10px"><button class="btn block" id="conn">חיבור ובדיקה</button><button class="btn ghost" id="snow">סנכרון</button></div>
+    <div id="cres" class="src" style="margin-top:8px">${config.lastSync ? 'סנכרון אחרון: ' + new Date(config.lastSync).toLocaleString('he-IL') : ''}</div>
+    <hr class="sep"><b>כללי</b>
+    <div class="grid2"><div><label class="f">רצפת כרית (₪)</label><input class="in" id="floor" inputmode="numeric" value="${s.settings.floor / 100}"></div>
+    <div><label class="f">הוצאה חיונית לחודש</label><input class="in" id="ess" inputmode="numeric" value="${s.settings.essential / 100}"></div></div>
+    <button class="btn ghost block" id="gsave" style="margin-top:10px">שמירת כללי</button>
+    <hr class="sep"><b>גיבוי</b>
+    <div class="row" style="gap:8px;margin-top:8px"><button class="btn ghost block" id="exp">הורדת גיבוי</button><label class="btn ghost block" style="text-align:center">שחזור<input type="file" id="imp" accept=".json" hidden></label></div>
+    <button class="btn danger block" id="reset" style="margin-top:10px">איפוס לנתוני הפתיחה</button>
+    <p class="src">הנתונים נשמרים בטלפון ובגיליון Google שלך בלבד. היועץ שולח ל-Claude רק את מה שהכלים מחזירים בכל שאלה.</p>`, (root) => {
+    root.querySelectorAll('[data-me]').forEach((b) => (b.onclick = () => { config.me = b.dataset.me; saveConfig(); root.querySelectorAll('[data-me]').forEach((x) => x.classList.toggle('on', x === b)); renderSync(); }));
+    $('#conn', root).onclick = async () => {
+      config.url = $('#url', root).value.trim(); config.code = $('#code', root).value.trim(); saveConfig();
+      $('#cres', root).textContent = 'בודק…';
+      try { const r = await api('ping'); config.hasAi = !!r.hasAi; saveConfig(); $('#cres', root).textContent = `מחובר ✓ ${r.hasAi ? '· יועץ Claude מובנה פעיל' : '· יועץ במצב חינמי (דרך Claude שלכם)'}`; await sync(); }
+      catch (e) { $('#cres', root).textContent = e.message === 'unauthorized' ? '✗ קוד משפחתי שגוי' : '✗ לא הצלחתי להתחבר: ' + e.message; }
+    };
+    $('#snow', root).onclick = () => sync().then(() => toast(syncInfo.status === 'ok' ? 'סונכרן ✓' : syncInfo.error));
+    $('#gsave', root).onclick = () => { update((st) => { st.settings.floor = toAg($('#floor', root).value); st.settings.essential = toAg($('#ess', root).value); touch(st.settings); }); toast('נשמר'); };
+    $('#exp', root).onclick = () => {
+      const blob = new Blob([JSON.stringify(getState(), null, 1)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `kupa-backup-${todayISO()}.json`; a.click();
+    };
+    $('#imp', root).onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try { const data = JSON.parse(await f.text()); replaceState(merge(data, getState())); toast('שוחזר ומוזג ✓'); closeSheet(); } catch { toast('קובץ גיבוי לא תקין'); }
+    };
+    $('#reset', root).onclick = () => { if (confirm('לאפס את כל הנתונים בטלפון הזה לנתוני הפתיחה? (הגיליון ב-Google לא נמחק)')) { resetToSeed(); closeSheet(); toast('אופס'); } };
+  });
+}
+
+/* ---------------- boot ---------------- */
+getState();
+onChange((s) => { if (!config.me || !s.settings.names.includes(config.me)) { config.me = s.settings.names[0]; saveConfig(); } });
+if (!config.me) { config.me = getState().settings.names[0]; saveConfig(); }
+render();
+sync().catch(() => {});
+window.addEventListener('online', () => sync().catch(() => {}));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync().catch(() => {}); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

@@ -1,0 +1,264 @@
+// כל המספרים באפליקציה מחושבים כאן – בקוד, באגורות. היועץ רק קורא לפונקציות האלה.
+import { sum, thisMonth, addMonths, monthKey, todayISO, daysInMonth, groupBy, daysUntil, nis, monthName } from './util.js';
+
+export const EXPENSE_GROUPS = ['fixed', 'variable', 'annual', 'dimona', 'uncat'];
+
+export const cats = (s) => Object.fromEntries(s.categories.filter((c) => !c.deleted).map((c) => [c.id, c]));
+export const liveTx = (s) => s.transactions.filter((t) => !t.deleted && !t.excluded);
+export const groupOf = (s, t) => (cats(s)[t.cat] || { group: 'uncat' }).group;
+
+/** סיכום חודש: הכנסות, הוצאות לפי קבוצה וקטגוריה, חיסכון נטו. */
+export function monthSummary(s, ym) {
+  const cm = cats(s);
+  const tx = liveTx(s).filter((t) => monthKey(t.date) === ym);
+  const out = { ym, income: 0, expense: 0, saving: 0, byGroup: {}, byCat: {}, tx, count: tx.length, uncat: 0 };
+  for (const t of tx) {
+    const g = (cm[t.cat] || { group: 'uncat' }).group;
+    if (g === 'income') out.income += t.amount;
+    else if (EXPENSE_GROUPS.includes(g)) {
+      out.expense += -t.amount;
+      out.byGroup[g] = (out.byGroup[g] || 0) + -t.amount;
+      out.byCat[t.cat] = (out.byCat[t.cat] || 0) + -t.amount;
+      if (g === 'uncat') out.uncat++;
+    } else if (g === 'saving') out.saving += -t.amount;
+  }
+  out.net = out.income - out.expense;
+  return out;
+}
+
+/** מעטפות: כל קטגוריה משתנה עם תקציב, כמה יצא וכמה נשאר. */
+export function envelopes(s, ym = thisMonth()) {
+  const ms = monthSummary(s, ym);
+  const list = s.categories.filter((c) => !c.deleted && c.group === 'variable').map((c) => {
+    const spent = ms.byCat[c.id] || 0;
+    const left = c.budget - spent;
+    return { cat: c, budget: c.budget, spent, left, pct: c.budget ? spent / c.budget : (spent ? 1 : 0) };
+  });
+  const budget = sum(list, (e) => e.budget);
+  const spent = sum(list, (e) => e.spent);
+  return { list, budget, spent, left: budget - spent, ym };
+}
+
+/** קבועות החודש: מה צפוי ומה כבר ירד. */
+export function fixedStatus(s, ym = thisMonth()) {
+  const ms = monthSummary(s, ym);
+  return s.categories.filter((c) => !c.deleted && (c.group === 'fixed' || c.group === 'dimona') && c.budget && (!c.until || ym <= c.until))
+    .map((c) => ({ cat: c, expected: c.budget, paid: ms.byCat[c.id] || 0 }));
+}
+
+/** הוצאה בפועל לחודש לפי קבוצה – ממוצע של החודשים המלאים האחרונים שיש להם נתונים. */
+export function actualAverages(s, months = 4) {
+  const cur = thisMonth();
+  const ymList = [...new Set(liveTx(s).map((t) => monthKey(t.date)))].filter((m) => m < cur).sort().slice(-months);
+  if (!ymList.length) return null;
+  const sums = ymList.map((m) => monthSummary(s, m));
+  const avg = (f) => Math.round(sum(sums, f) / sums.length);
+  return {
+    months: ymList,
+    variable: avg((x) => x.byGroup.variable || 0),
+    fixed: avg((x) => (x.byGroup.fixed || 0) + (x.byGroup.dimona || 0)),
+    income: avg((x) => x.income),
+  };
+}
+
+/* ---------------- תחזית ---------------- */
+
+const fixedFor = (s, ym) => sum(
+  s.categories.filter((c) => !c.deleted && (c.group === 'fixed' || c.group === 'dimona') && (!c.until || ym <= c.until) && c.id !== 'peres'),
+  (c) => c.budget
+);
+const variableBudget = (s) => sum(s.categories.filter((c) => !c.deleted && c.group === 'variable'), (c) => c.budget);
+
+/** דמי לידה (הערכה לפי כללי ביטוח לאומי שנבדקו ב-11/2026 – לאמת מול ביטוח לאומי). */
+/** חודש הלידה (אם הוגדר) וסוף התחזית: 3 חודשים אחרי הלידה, או 8 חודשים קדימה. */
+export const birthMonth = (s) => (s.settings.dueDate ? monthKey(s.settings.dueDate) : null);
+export const horizonEnd = (s) => (birthMonth(s) ? addMonths(birthMonth(s), 3) : addMonths(thisMonth(), 8));
+export const partner = (s) => s.settings.names?.[1] || 'בן/בת הזוג';
+export const me1 = (s) => s.settings.names?.[0] || 'אני';
+
+/** דמי לידה (הערכה לפי כללי ביטוח לאומי – לאמת מול ביטוח לאומי). */
+export function maternityEstimate(s, sc) {
+  const birth = birthMonth(s);
+  let daily = sc.maternityBase || 0, basis = 'בסיס השכר שלפני הפסקת העבודה';
+  if (sc.noamMode === 'job') {
+    if (!birth || sc.noamStart <= addMonths(birth, -3)) { daily = Math.round(sc.noamAmount / 100 / 0.92 / 30); basis = 'לפי המשכורת החדשה'; }
+    else { daily = Math.round(daily * 0.54); basis = 'מתחילה מאוחר – חודש בלי הכנסה נכנס לבסיס החישוב'; }
+  } else if (sc.noamMode === 'business') { daily = Math.round(daily * 0.3); basis = 'סיכון: חישוב לפי הכנסה מהעסק בלבד'; }
+  return { daily, total: daily * 105 * 100, basis };
+}
+
+export function forecast(s, over = {}) {
+  const sc = { ...s.scenario, ...over };
+  const start = addMonths(thisMonth(), 1);
+  const end = horizonEnd(s);
+  const birth = birthMonth(s);
+  const P = partner(s);
+  const months = [];
+  let cushion = (over.cushionStart ?? s.accounts.cushion.balance) + (over.extraNow ? -over.extraNow : 0);
+  const variable = sc.variableMode === 'actual' ? sc.variableActual : variableBudget(s);
+  const mat = maternityEstimate(s, sc);
+  const workEnd = birth ? addMonths(birth, 1) : end;
+  for (let ym = start; ym <= end; ym = addMonths(ym, 1)) {
+    const inc = [], exp = [];
+    inc.push([`משכורת ${me1(s)}`, sc.dvir]);
+    if (sc.rent) inc.push(['שכירות מהנכס', sc.rent]);
+    if (sc.reserves) inc.push(['מילואים', sc.reserves]);
+    if (sc.noamMode === 'job' && ym >= addMonths(sc.noamStart, 1) && ym <= workEnd) inc.push([`משכורת ${P}`, sc.noamAmount]);
+    if (sc.noamMode === 'business' && ym >= sc.noamStart && ym <= (birth || end)) inc.push([`עסק ${P}`, sc.noamAmount]);
+    if (sc.noamMode === 'unemployment' && sc.unemploymentStart && ym >= sc.unemploymentStart && ym <= (birth || end)) {
+      inc.push(['דמי אבטלה (הערכה)', ym === sc.unemploymentStart ? Math.round(sc.unemploymentMonthly / 2) : sc.unemploymentMonthly]);
+    }
+    if (birth) {
+      if (ym === addMonths(birth, 2) && mat.total) inc.push(['דמי לידה (הערכה)', mat.total]);
+      if (ym === addMonths(birth, 1)) inc.push(['מענק לידה', 210300]);
+      if (ym >= addMonths(birth, 1)) inc.push(['קצבת ילדים', 17300]);
+    }
+
+    exp.push(['קבועות', fixedFor(s, ym)]);
+    exp.push(['משתנות', variable]);
+    if (sc.nonRecurring) exp.push(['קרן לא שוטפת', sc.nonRecurring]);
+    if (sc.excellence) exp.push(['הפקדה לתיק ההשקעות', sc.excellence]);
+    if (sc.peresMonthly && ym >= sc.peresStart && ym < addMonths(sc.peresStart, 13)) exp.push(['שכר לימוד', sc.peresMonthly]);
+    if (sc.peresOneTime && ym === sc.peresStart) exp.push(['שכר לימוד חד-פעמי', sc.peresOneTime]);
+    if (sc.carInsurance && ym === sc.carInsuranceMonth) exp.push(['חידוש ביטוח רכב', sc.carInsurance]);
+    if (ym === sc.carMonth && sc.carExtra) exp.push(['רכב (תוספת על הישן)', sc.carExtra]);
+    if (birth && sc.birthPrep && (ym === addMonths(birth, -1) || ym === birth)) exp.push(['הכנה ללידה', Math.round(sc.birthPrep / 2)]);
+    if (birth && sc.babyMonthly && ym >= addMonths(birth, 1)) exp.push(['תינוק', sc.babyMonthly]);
+    if (over.extra && over.extra[ym]) exp.push(['הוצאה שנבדקת', over.extra[ym]]);
+
+    const income = sum(inc, (x) => x[1]);
+    const expense = sum(exp, (x) => x[1]);
+    cushion += income - expense;
+    months.push({ ym, income, expense, net: income - expense, cushion, inc, exp });
+  }
+  const low = months.reduce((a, m) => (m.cushion < a.cushion ? m : a), months[0]);
+  const floorBreak = months.find((m) => m.cushion < s.settings.floor);
+  const zeroBreak = months.find((m) => m.cushion < 0);
+  return { months, low, floorBreak, zeroBreak, maternity: mat, variable, sc };
+}
+
+/* ---------------- מצב, התראות והחלטות ---------------- */
+
+export function coverMonths(s) {
+  return s.accounts.cushion.balance / (s.settings.essential || 1);
+}
+
+export function todayPicture(s) {
+  const ym = thisMonth();
+  const env = envelopes(s, ym);
+  const dim = daysInMonth(ym);
+  const day = Number(todayISO().slice(8));
+  const daysLeft = dim - day + 1;
+  const perDay = env.left > 0 ? Math.floor(env.left / daysLeft) : 0;
+  const fc = forecast(s);
+  const hasTx = liveTx(s).some((t) => monthKey(t.date) === ym);
+  let light = 'ok', reason = 'התקציב והתחזית בסדר';
+  if (fc.zeroBreak) { light = 'bad'; reason = `לפי התחזית הכרית נגמרת ב${monthName(fc.zeroBreak.ym)}`; }
+  else if (env.left < 0) { light = 'bad'; reason = 'חרגתם מתקציב המשתנות החודש'; }
+  else if (fc.floorBreak) { light = 'warn'; reason = `לפי התחזית הכרית יורדת מתחת לרצפה ב${monthName(fc.floorBreak.ym)} – ההחלטה למטה סוגרת את זה`; }
+  else if (env.budget && env.spent / env.budget > 0.85 && daysLeft > 5) { light = 'warn'; reason = 'נוצלו מעל 85% מהמשתנות'; }
+  return { ym, env, daysLeft, perDay, fc, light, reason, hasTx };
+}
+
+export function alerts(s) {
+  const out = [];
+  const today = todayISO();
+  const late = s.tasks.filter((t) => !t.deleted && !t.done && t.due && t.due < today);
+  if (late.length) out.push({ level: 'bad', icon: '⏰', text: `${late.length} משימות באיחור`, go: 'tasks' });
+  const stale = daysUntil(s.accounts.checking.asOf);
+  if (stale < -7) out.push({ level: 'warn', icon: '🏦', text: `יתרת העו"ש מעודכנת ל-${s.accounts.checking.asOf.split('-').reverse().join('/')} – ייבוא או עדכון ידני`, go: 'balances' });
+  const unc = liveTx(s).filter((t) => t.cat === 'uncat');
+  if (unc.length) out.push({ level: 'warn', icon: '❔', text: `${unc.length} תנועות לא מסווגות (${nis(-sum(unc, (t) => t.amount))})`, go: 'uncat' });
+  const env = envelopes(s);
+  for (const e of env.list) if (e.budget && e.spent > e.budget) out.push({ level: 'warn', icon: e.cat.icon, text: `חריגה ב${e.cat.name}: ${nis(e.spent - e.budget)} מעל המעטפה`, go: 'money' });
+  out.push(...detectAnomalies(s));
+  return out;
+}
+
+/** מנוי חדש וחיוב כפול – זיהוי אוטומטי מתוך התנועות. */
+export function detectAnomalies(s) {
+  const res = [];
+  const tx = liveTx(s).filter((t) => t.amount < 0);
+  const cur = thisMonth(), prev = addMonths(cur, -1);
+  const recent = tx.filter((t) => t.date >= addMonths(cur, -2) + '-01');
+  // כפול: אותו בית עסק, אותו סכום, תוך יומיים
+  const byKey = groupBy(recent, (t) => `${t.desc.slice(0, 14)}|${t.amount}`);
+  for (const list of Object.values(byKey)) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => (a.date < b.date ? -1 : 1));
+    for (let i = 1; i < list.length; i++) {
+      const gap = (new Date(list[i].date) - new Date(list[i - 1].date)) / 86400000;
+      if (gap <= 2 && Math.abs(list[i].amount) >= 3000 && !list[i].okDup) {
+        res.push({ level: 'warn', icon: '⚠️', text: `חיוב כפול אפשרי: ${list[i].desc} ${nis(-list[i].amount)}`, go: 'tx', id: list[i].id });
+        break;
+      }
+    }
+  }
+  // מנוי חדש: בית עסק שחויב בחודש הקודם ובחודש הנוכחי באותו סכום, ולא הופיע קודם
+  const older = new Set(tx.filter((t) => t.date < addMonths(cur, -2) + '-01').map((t) => t.desc.slice(0, 14)));
+  const mPrev = tx.filter((t) => monthKey(t.date) === prev);
+  const mCur = tx.filter((t) => monthKey(t.date) === cur);
+  for (const t of mCur) {
+    const k = t.desc.slice(0, 14);
+    if (older.has(k)) continue;
+    if (mPrev.some((p) => p.desc.slice(0, 14) === k && p.amount === t.amount)) {
+      res.push({ level: 'warn', icon: '🔁', text: `נראה כמו מנוי חדש: ${t.desc} ${nis(-t.amount)} בחודש`, go: 'tx', id: t.id });
+    }
+  }
+  return res.slice(0, 4);
+}
+
+/** "אפשר להרשות?" – השפעה על המעטפה, על הכרית ועל הרצפה. */
+export function canAfford(s, { amount, payments = 1, cat = 'misc', month = thisMonth() }) {
+  const per = Math.round(amount / payments);
+  const base = forecast(s);
+  const extra = {};
+  for (let i = 0; i < payments; i++) {
+    const ym = addMonths(month, i);
+    if (ym > thisMonth()) extra[ym] = (extra[ym] || 0) + per;
+  }
+  const nowPart = month <= thisMonth() ? per : 0;
+  const after = forecast(s, { extra, extraNow: nowPart });
+  const env = envelopes(s);
+  const e = env.list.find((x) => x.cat.id === cat);
+  const lowDiff = after.low.cushion - base.low.cushion;
+  let verdict = 'ok', text = 'אפשר. התחזית נשארת מעל הרצפה.';
+  if (after.zeroBreak) { verdict = 'bad'; text = 'לא כדאי: לפי התחזית הכרית נגמרת לפני סוף התקופה.'; }
+  else if (after.floorBreak && !base.floorBreak) { verdict = 'bad'; text = `לא כדאי עכשיו: זה מוריד את הכרית מתחת לרצפה ב-${after.floorBreak.ym}.`; }
+  else if (after.floorBreak) { verdict = 'warn'; text = 'הכרית כבר צפויה לרדת מתחת לרצפה – כל הוצאה מעמיקה את הבור.'; }
+  else if (e && nowPart && e.left - nowPart < 0) { verdict = 'warn'; text = `אפשר מבחינת הכרית, אבל המעטפה "${e.cat.name}" תיגמר החודש.`; }
+  return { verdict, text, per, lowBefore: base.low, lowAfter: after.low, lowDiff, envelope: e, after };
+}
+
+/** ההחלטה הכי חשובה כרגע + אפשרויות מחושבות. */
+export function topDecision(s) {
+  const base = forecast(s);
+  if (!base.floorBreak) {
+    return { q: 'הכרית מחזיקה מעל הרצפה בתחזית. לאן להפנות עודף?', options: [
+      { t: 'להקדים את מטרת הרכב', d: 'כל שקל ממילואים → קופת הרכב' },
+      { t: 'להשאיר בכרית', d: `כיסוי היום: ${coverMonths(s).toFixed(1)} חודשי הוצאה חיונית` },
+    ] };
+  }
+  const gap = s.settings.floor - base.low.cushion;
+  const opt = (t, over) => {
+    const f = forecast(s, over);
+    return { t, d: `שפל ${nis(f.low.cushion)} ב${monthName(f.low.ym)}`, ok: !f.floorBreak, over, low: f.low.cushion };
+  };
+  // כמה מילואים בחודש צריך כדי שהרצפה לא תישבר (חיפוש בקוד, צעדים של ₪250)
+  const reservesFor = (over = {}) => {
+    for (let r = 25000; r <= 3000000; r += 25000) if (!forecast(s, { ...over, reserves: (s.scenario.reserves || 0) + r }).floorBreak) return r;
+    return null;
+  };
+  const options = [];
+  const rAlone = reservesFor();
+  if (rAlone) options.push(opt(`מילואים: ~${nis(rAlone)} בחודש בממוצע`, { reserves: (s.scenario.reserves || 0) + rAlone }));
+  const combo = { carExtra: 0, excellence: 0 };
+  if (s.scenario.noamMode !== 'job') Object.assign(combo, { noamMode: 'job', noamStart: addMonths(thisMonth(), 1), noamAmount: s.scenario.noamAmount || 370000 });
+  options.push(opt(`שילוב: ${s.scenario.noamMode !== 'job' ? `${partner(s)} עובד/ת מ${monthName(addMonths(thisMonth(), 1))} (${nis(s.scenario.noamAmount || 370000)} נטו) + ` : ''}הפקדה לתיק 0 + רכב רק ממילואים`, combo));
+  const rCombo = reservesFor(combo);
+  if (rCombo && forecast(s, combo).floorBreak) options.push(opt(`השילוב + מילואים ~${nis(rCombo)} בחודש`, { ...combo, reserves: (s.scenario.reserves || 0) + rCombo }));
+  options.push(opt('רק לשים את הרכב בצד', { carExtra: 0 }));
+  options.sort((a, b) => Number(b.ok) - Number(a.ok) || b.low - a.low);
+  if (options[0]) options[0].rec = true;
+  return { q: `חסרים ${nis(gap)} כדי שהכרית לא תרד מתחת לרצפה. מה עושים?`, options, gap };
+}
