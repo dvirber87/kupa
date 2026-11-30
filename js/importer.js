@@ -16,7 +16,12 @@ const H = {
   category: ['קטגוריה', 'ענף'],
   card: ['4 ספרות אחרונות של כרטיס האשראי', 'ספרות אחרונות', 'כרטיס'],
   type: ['סוג עסקה', 'סוג'],
+  extra: ['מידע נוסף'],
 };
+
+/** "העברה אל: שם ••12 הערה" → "שם · הערה" (בלי מספרי חשבון) */
+const cleanExtra = (s) => String(s || '').replace(/העברה (אל|מאת):\s*/g, '').replace(/שם נייר ערך:\s*/g, '')
+  .replace(/\d[\d\- ]{5,}\d/g, '').replace(/••\d+/g, '·').replace(/בכרטיס המסתיים ב-\d+/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
 // שורת עו"ש שהיא חיוב מרוכז של חברת אשראי (לא הוצאה – הפירוט מגיע מקובץ האשראי)
 const CARD_BILL = /מקס איט|max it|לאומי-? ?מקס|ישראכרט|לאומי קארד|כ\.א\.ל|כאל |אמריקן אקספרס|דיינרס/i;
@@ -141,7 +146,9 @@ export async function prepareImport(state, files) {
           amount = a == null ? null : -a;
         }
         if (amount == null || amount === 0) continue;
-        const desc = maskDigits(rawDesc);
+        // בעו"ש לאומי השם האמיתי (למי הועבר הכסף / איזה נייר ערך) נמצא בעמודת "מידע נוסף"
+        const extra = map.extra !== undefined && src === 'leumi' && /העברה|הע\.|קני|מכיר|זיכוי/.test(rawDesc) ? cleanExtra(r[map.extra]) : '';
+        const desc = maskDigits(extra ? `${rawDesc} · ${extra}` : rawDesc);
         const type = map.type !== undefined ? String(r[map.type] || '') : '';
         let card = '';
         if (map.card !== undefined && r[map.card] !== '') {
@@ -159,7 +166,7 @@ export async function prepareImport(state, files) {
           id, date, chargeDate, amount, desc, source: src, card, balance,
           debit: src === 'max' && (debitSheet || /דביט|מיידי/.test(type)),
           installment: /תשלומים/.test(type) ? type : '',
-          cat: src === 'leumi' && CARD_BILL.test(rawDesc) && !/סטוק/.test(rawDesc) ? 'card_bill' : classify(state, rawDesc, { maxCat, source: src, amount }),
+          cat: src === 'leumi' && CARD_BILL.test(rawDesc) && !/סטוק/.test(rawDesc) ? 'card_bill' : classify(state, desc, { maxCat, source: src, amount }),
           order: i, sheet: sh.name, file: file.name,
         });
         fileRows++;
