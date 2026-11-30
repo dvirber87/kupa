@@ -12,14 +12,16 @@ export function cushionChart(months, floor, { compare } = {}) {
   const ticks = months.map((m, i) => (i % 2 === 0 ? `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${monthName(m.ym, true)}</text>` : '')).join('');
   const low = months.reduce((a, m, i) => (m.cushion < a.v ? { v: m.cushion, i } : a), { v: Infinity, i: 0 });
   return `
-  <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="תחזית יתרת הכרית מול הרצפה">
+  <svg class="chart" style="direction:ltr" viewBox="0 0 ${W} ${H}" role="img" aria-label="כמה יהיה בחיסכון לחירום בכל חודש, מול הקו האדום">
     <defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="var(--gold)" stop-opacity=".35"/><stop offset="1" stop-color="var(--gold)" stop-opacity="0"/>
     </linearGradient></defs>
     <line x1="${pl}" x2="${W - pr}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>
     <line x1="${pl}" x2="${W - pr}" y1="${y(floor)}" y2="${y(floor)}" stroke="var(--bad)" stroke-dasharray="4 4" stroke-width="1.4"/>
-    <text x="${W - pr + 4}" y="${y(floor) + 3}" style="fill:var(--bad)">רצפה</text>
-    <text x="${W - pr + 4}" y="${y(max / 1.08) + 3}">${nis(max / 1.08).replace('₪', '')}</text>
+    <text x="${W - pr + 4}" y="${y(floor) - 2}" style="fill:var(--bad)">קו אדום</text>
+    <text x="${W - pr + 4}" y="${y(floor) + 9}" style="fill:var(--bad)">${nis(floor)}</text>
+    <text x="${x(0) + 4}" y="${y(months[0].cushion) - 7}" text-anchor="start" style="fill:var(--ink2)">${nis(months[0].cushion)}</text>
+    <text x="${x(low.i)}" y="${y(low.v) - 9}" text-anchor="middle" style="fill:var(--bad);font-weight:700">${nis(low.v)}</text>
     <path d="${area}" fill="url(#g1)"/>
     ${compare ? `<path d="${path(compare)}" fill="none" stroke="var(--ink3)" stroke-width="1.6" stroke-dasharray="3 3"/>` : ''}
     <path d="${path(months)}" fill="none" stroke="var(--gold)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>

@@ -115,7 +115,7 @@ export function forecast(s, over = {}) {
     }
 
     exp.push(['קבועות', fixedFor(s, ym)]);
-    exp.push(['משתנות', variable]);
+    exp.push(['הוצאות שוטפות', variable]);
     if (sc.nonRecurring) exp.push(['קרן לא שוטפת', sc.nonRecurring]);
     if (sc.excellence) exp.push(['הפקדה לתיק ההשקעות', sc.excellence]);
     if (sc.peresMonthly && ym >= sc.peresStart && ym < addMonths(sc.peresStart, 13)) exp.push(['שכר לימוד', sc.peresMonthly]);
@@ -153,10 +153,10 @@ export function todayPicture(s) {
   const fc = forecast(s);
   const hasTx = liveTx(s).some((t) => monthKey(t.date) === ym);
   let light = 'ok', reason = 'התקציב והתחזית בסדר';
-  if (fc.zeroBreak) { light = 'bad'; reason = `לפי התחזית הכרית נגמרת ב${monthName(fc.zeroBreak.ym)}`; }
-  else if (env.left < 0) { light = 'bad'; reason = 'חרגתם מתקציב המשתנות החודש'; }
-  else if (fc.floorBreak) { light = 'warn'; reason = `לפי התחזית הכרית יורדת מתחת לרצפה ב${monthName(fc.floorBreak.ym)} – ההחלטה למטה סוגרת את זה`; }
-  else if (env.budget && env.spent / env.budget > 0.85 && daysLeft > 5) { light = 'warn'; reason = 'נוצלו מעל 85% מהמשתנות'; }
+  if (fc.zeroBreak) { light = 'bad'; reason = `החיסכון לחירום ייגמר ב${monthName(fc.zeroBreak.ym)}`; }
+  else if (env.left < 0) { light = 'bad'; reason = 'עברתם את התקציב של החודש'; }
+  else if (fc.floorBreak) { light = 'warn'; reason = `ב${monthName(fc.floorBreak.ym)} החיסכון לחירום יורד מתחת לקו האדום`; }
+  else if (env.budget && env.spent / env.budget > 0.85 && daysLeft > 5) { light = 'warn'; reason = 'כבר יצא יותר מ-85% מהתקציב של החודש'; }
   return { ym, env, daysLeft, perDay, fc, light, reason, hasTx };
 }
 
@@ -170,7 +170,7 @@ export function alerts(s) {
   const unc = liveTx(s).filter((t) => t.cat === 'uncat');
   if (unc.length) out.push({ level: 'warn', icon: '❔', text: `${unc.length} תנועות לא מסווגות (${nis(-sum(unc, (t) => t.amount))})`, go: 'uncat' });
   const env = envelopes(s);
-  for (const e of env.list) if (e.budget && e.spent > e.budget) out.push({ level: 'warn', icon: e.cat.icon, text: `חריגה ב${e.cat.name}: ${nis(e.spent - e.budget)} מעל המעטפה`, go: 'money' });
+  for (const e of env.list) if (e.budget && e.spent > e.budget) out.push({ level: 'warn', icon: e.cat.icon, text: `חריגה ב${e.cat.name}: ${nis(e.spent - e.budget)} מעל התקציב`, go: 'money' });
   out.push(...detectAnomalies(s));
   return out;
 }
@@ -224,8 +224,8 @@ export function advice(s) {
     const dec = topDecision(s);
     const best = dec.options.find((o) => o.rec);
     out.push({ pri: tp.fc.zeroBreak ? 100 : 90, level: tp.fc.zeroBreak ? 'bad' : 'warn', icon: '⚠️',
-      title: `הכרית יורדת מתחת לרצפה ב${monthName(tp.fc.floorBreak.ym)}`,
-      text: best ? `הכי משתלם: ${best.t}.` : 'צריך הכנסה נוספת או קיצוץ.',
+      title: `מ${monthName(tp.fc.floorBreak.ym).split(' ')[0]} יישאר בחיסכון לחירום פחות מ-${nis(s.settings.floor)}`,
+      text: best ? `מה הכי עוזר: ${best.t}.` : 'צריך עוד הכנסה או להוציא פחות.',
       act: 'decision', btn: 'לראות אפשרויות' });
   }
   // 2. חריגה ממעטפה החודש
@@ -233,7 +233,7 @@ export function advice(s) {
   if (over.length) {
     const e = over[0];
     out.push({ pri: 70, level: 'warn', icon: e.cat.icon, title: `חריגה ב${e.cat.name}: ${nis(e.spent - e.budget)}`,
-      text: over.length > 1 ? `ועוד ${over.length - 1} מעטפות בחריגה. כדאי לעצור הוצאות כאלה עד סוף החודש.` : 'כדאי לעצור הוצאות כאלה עד סוף החודש.',
+      text: over.length > 1 ? `ועוד ${over.length - 1} נושאים שעברו את התקציב. כדאי לעצור הוצאות כאלה עד סוף החודש.` : 'כדאי לעצור הוצאות כאלה עד סוף החודש.',
       act: 'cat', cat: e.cat.id, btn: 'לראות לאן הלך' });
   }
   // 3. משימות באיחור
@@ -245,22 +245,22 @@ export function advice(s) {
   if (avg) {
     const budget = variableBudget(s);
     if (avg.variable > budget * 1.2) out.push({ pri: 60, level: 'warn', icon: '📊',
-      title: `בפועל מוציאים ${nis(avg.variable)} על משתנות`,
-      text: `התקציב הוא ${nis(budget)}. או שמקצצים, או שמעדכנים את התקציב כדי שהתחזית תהיה אמיתית.`,
+      title: `בפועל יוצא ${nis(avg.variable)} בחודש על השוטף`,
+      text: `תכננו ${nis(budget)}. או שמוציאים פחות, או שמעדכנים את התכנון כדי שהתחזית תהיה אמיתית.`,
       act: 'budget', btn: 'לעדכן תקציב' });
   }
   // 5. נתונים ישנים / לא מסווגים
   const stale = daysUntil(s.accounts.checking.asOf);
   if (stale < -14) out.push({ pri: 50, level: 'warn', icon: '⇪', title: 'הנתונים לא עדכניים', text: `הייבוא האחרון עד ${s.accounts.checking.asOf.split('-').reverse().join('/')}. 10 דקות של ייבוא מעדכנות הכול.`, act: 'import', btn: 'לייבא' });
   const unc = liveTx(s).filter((t) => t.cat === 'uncat');
-  if (unc.length) out.push({ pri: 30, level: 'info', icon: '❔', title: `${unc.length} תנועות לסווג`, text: 'סיווג אחד יוצר כלל לפעם הבאה.', act: 'uncat', btn: 'לסווג' });
+  if (unc.length) out.push({ pri: 30, level: 'info', icon: '❔', title: `${unc.length} הוצאות שלא ברור על מה`, text: 'אומרים פעם אחת על מה – והאפליקציה תזכור.', act: 'uncat', btn: 'לשייך' });
   // 6. מנוי חדש / חיוב כפול
   for (const a of detectAnomalies(s)) out.push({ pri: 55, level: 'warn', icon: a.icon, title: a.text, text: 'כדאי לבדוק שזה מוכר לכם.', act: 'tx', id: a.id, btn: 'לבדוק' });
   // 7. משימה קרובה (השבוע)
   const soon = s.tasks.filter((t) => !t.deleted && !t.done && t.due && t.due >= today && daysUntil(t.due) <= 7).sort((a, b) => (a.due < b.due ? -1 : 1));
   if (soon.length) out.push({ pri: 40, level: 'info', icon: '📌', title: 'השבוע', text: soon[0].title, act: 'tasks', btn: 'למשימות' });
   // 8. הכול טוב
-  if (!out.length) out.push({ pri: 1, level: 'ok', icon: '✓', title: 'הכול בשליטה', text: `הכרית מכסה ${coverMonths(s).toFixed(1)} חודשים. ממשיכים ככה.`, act: 'future', btn: 'לתחזית' });
+  if (!out.length) out.push({ pri: 1, level: 'ok', icon: '✓', title: 'הכול בשליטה', text: `יש בחיסכון לחירום מספיק ל-${coverMonths(s).toFixed(1)} חודשים. ממשיכים ככה.`, act: 'future', btn: 'לתחזית' });
   return out.sort((a, b) => b.pri - a.pri);
 }
 
@@ -278,11 +278,11 @@ export function canAfford(s, { amount, payments = 1, cat = 'misc', month = thisM
   const env = envelopes(s);
   const e = env.list.find((x) => x.cat.id === cat);
   const lowDiff = after.low.cushion - base.low.cushion;
-  let verdict = 'ok', text = 'אפשר. התחזית נשארת מעל הרצפה.';
-  if (after.zeroBreak) { verdict = 'bad'; text = 'לא כדאי: לפי התחזית הכרית נגמרת לפני סוף התקופה.'; }
-  else if (after.floorBreak && !base.floorBreak) { verdict = 'bad'; text = `לא כדאי עכשיו: זה מוריד את הכרית מתחת לרצפה ב-${after.floorBreak.ym}.`; }
-  else if (after.floorBreak) { verdict = 'warn'; text = 'הכרית כבר צפויה לרדת מתחת לרצפה – כל הוצאה מעמיקה את הבור.'; }
-  else if (e && nowPart && e.left - nowPart < 0) { verdict = 'warn'; text = `אפשר מבחינת הכרית, אבל המעטפה "${e.cat.name}" תיגמר החודש.`; }
+  let verdict = 'ok', text = 'אפשר. החיסכון לחירום נשאר מעל הקו האדום.';
+  if (after.zeroBreak) { verdict = 'bad'; text = 'לא כדאי: החיסכון לחירום ייגמר.'; }
+  else if (after.floorBreak && !base.floorBreak) { verdict = 'bad'; text = `לא כדאי עכשיו: זה מוריד את החיסכון לחירום מתחת לקו האדום ב${monthName(after.floorBreak.ym)}.`; }
+  else if (after.floorBreak) { verdict = 'warn'; text = 'זהירות: החיסכון לחירום כבר צפוי לרדת מתחת לקו האדום, וכל הוצאה מורידה אותו עוד.'; }
+  else if (e && nowPart && e.left - nowPart < 0) { verdict = 'warn'; text = `אפשר, אבל התקציב של ${e.cat.name} ייגמר החודש.`; }
   return { verdict, text, per, lowBefore: base.low, lowAfter: after.low, lowDiff, envelope: e, after };
 }
 
@@ -290,15 +290,15 @@ export function canAfford(s, { amount, payments = 1, cat = 'misc', month = thisM
 export function topDecision(s) {
   const base = forecast(s);
   if (!base.floorBreak) {
-    return { q: 'הכרית מחזיקה מעל הרצפה בתחזית. לאן להפנות עודף?', options: [
+    return { q: 'החיסכון לחירום בסדר. מה עושים עם מה שנשאר?', options: [
       { t: 'להקדים את מטרת הרכב', d: 'כל שקל ממילואים → קופת הרכב' },
-      { t: 'להשאיר בכרית', d: `כיסוי היום: ${coverMonths(s).toFixed(1)} חודשי הוצאה חיונית` },
+      { t: 'להשאיר בחיסכון לחירום', d: `יש מספיק ל- ${coverMonths(s).toFixed(1)} חודשי הוצאה חיונית` },
     ] };
   }
   const gap = s.settings.floor - base.low.cushion;
   const opt = (t, over) => {
     const f = forecast(s, over);
-    return { t, d: `שפל ${nis(f.low.cushion)} ב${monthName(f.low.ym)}`, ok: !f.floorBreak, over, low: f.low.cushion };
+    return { t, d: `הכי נמוך: ${nis(f.low.cushion)} ב${monthName(f.low.ym)}`, ok: !f.floorBreak, over, low: f.low.cushion };
   };
   // כמה מילואים בחודש צריך כדי שהרצפה לא תישבר (חיפוש בקוד, צעדים של ₪250)
   const reservesFor = (over = {}) => {
@@ -307,14 +307,14 @@ export function topDecision(s) {
   };
   const options = [];
   const rAlone = reservesFor();
-  if (rAlone) options.push(opt(`מילואים: ~${nis(rAlone)} בחודש בממוצע`, { reserves: (s.scenario.reserves || 0) + rAlone }));
+  if (rAlone) options.push(opt(`עוד מילואים: בערך ${nis(rAlone)} בחודש`, { reserves: (s.scenario.reserves || 0) + rAlone }));
   const combo = { carExtra: 0, excellence: 0 };
   if (s.scenario.noamMode !== 'job') Object.assign(combo, { noamMode: 'job', noamStart: addMonths(thisMonth(), 1), noamAmount: s.scenario.noamAmount || 370000 });
-  options.push(opt(`${s.scenario.noamMode !== 'job' ? `משכורת של ${partner(s)} (${nis(s.scenario.noamAmount || 370000)}) + ` : ''}עצירת ההפקדה לתיק + רכב רק ממילואים`, combo));
+  options.push(opt(`${s.scenario.noamMode !== 'job' ? `משכורת של ${partner(s)} (${nis(s.scenario.noamAmount || 370000)}) + ` : ''}הפסקה זמנית של ההפקדה לתיק ההשקעות + רכב רק מכסף של מילואים`, combo));
   const rCombo = reservesFor(combo);
-  if (rCombo && forecast(s, combo).floorBreak) options.push(opt(`השילוב + מילואים ~${nis(rCombo)} בחודש`, { ...combo, reserves: (s.scenario.reserves || 0) + rCombo }));
-  options.push(opt('רק לשים את הרכב בצד', { carExtra: 0 }));
+  if (rCombo && forecast(s, combo).floorBreak) options.push(opt(`השילוב + מילואים בערך ${nis(rCombo)} בחודש`, { ...combo, reserves: (s.scenario.reserves || 0) + rCombo }));
+  options.push(opt('רק לדחות את הרכב', { carExtra: 0 }));
   options.sort((a, b) => Number(b.ok) - Number(a.ok) || b.low - a.low);
   if (options[0]) options[0].rec = true;
-  return { q: `חסרים ${nis(gap)} כדי שהכרית לא תרד מתחת לרצפה. מה עושים?`, options, gap };
+  return { q: `כדי שבחיסכון לחירום יישארו לפחות ${nis(s.settings.floor)}, חסרים ${nis(gap)}. מה עושים?`, options, gap };
 }

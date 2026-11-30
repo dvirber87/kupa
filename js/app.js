@@ -74,7 +74,7 @@ function home(s) {
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'בוקר טוב' : hour < 18 ? 'צהריים טובים' : 'ערב טוב';
   const lightTxt = { ok: 'הכול בשליטה', warn: 'צריך תשומת לב', bad: 'דורש פעולה' }[tp.light];
-  const cushionTxt = tp.fc.floorBreak ? `עד ${monthName(tp.fc.floorBreak.ym, true)}` : 'מחזיקה ✓';
+  const cushionTxt = tp.fc.floorBreak ? `בסדר עד ${monthName(tp.fc.floorBreak.ym, true)}` : 'בסדר ✓';
 
   view.innerHTML = `
     <div class="row" style="margin:2px 4px 12px">
@@ -87,7 +87,7 @@ function home(s) {
         <div>
           <div class="hero-label">נשאר להוציא ב${monthName(tp.ym).split(' ')[0]}</div>
           <div class="hero-big ${tp.env.left < 0 ? 'neg' : ''}">${money(tp.env.left)}</div>
-          <div class="hero-sub">${tp.env.left <= 0 ? 'המעטפות נגמרו לחודש הזה' : tp.daysLeft === 1 ? 'היום האחרון בחודש' : `${money(tp.perDay)} ליום · עוד ${tp.daysLeft} ימים`}</div>
+          <div class="hero-sub">${tp.env.left <= 0 ? 'התקציב לחודש הזה נגמר' : tp.daysLeft === 1 ? 'היום האחרון בחודש' : `${money(tp.perDay)} ליום · עוד ${tp.daysLeft} ימים`}</div>
         </div>
         <div class="ring" style="--p:${pct};--c:${ringColor};width:78px;height:78px"><div style="width:62px;height:62px;font-size:15px;line-height:1.1;text-align:center">${pct}%<div class="src" style="font-weight:400">נוצל</div></div></div>
       </div>
@@ -95,7 +95,7 @@ function home(s) {
 
     <div class="grid2" style="margin-bottom:14px">
       <button class="kpi card" style="margin:0" data-act="balances"><div class="k">עו"ש</div><div class="v ${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</div><div class="src">${fmtDate(chk.asOf)}</div></button>
-      <button class="kpi card" style="margin:0" data-act="future"><div class="k">כרית החירום</div><div class="v ${tp.fc.floorBreak ? 'warn-t' : 'ok-t'}">${cushionTxt}</div><div class="src">מול רצפה ${money(s.settings.floor)}</div></button>
+      <button class="kpi card" style="margin:0" data-act="future"><div class="k">חיסכון לחירום</div><div class="v ${tp.fc.floorBreak ? 'warn-t' : 'ok-t'}">${cushionTxt}</div><div class="src">${tp.fc.floorBreak ? 'יורד מתחת ל-' + nis(s.settings.floor) : 'נשאר מעל ' + nis(s.settings.floor)}</div></button>
     </div>
 
     <section class="card decision" style="padding:18px">
@@ -140,7 +140,7 @@ function openDecision() {
   openSheet(`<h3>מה עושים?</h3><p class="muted" style="margin-top:-4px">${esc(dec.q)}</p>
     <div class="opts">${dec.options.map((o, i) => `
       <button class="opt ${o.rec ? 'rec' : ''}" data-opt="${i}"><b>${o.rec ? '★ מומלץ: ' : ''}${esc(o.t)}</b>
-      <span class="muted small">${o.ok ? 'הכרית נשארת מעל הרצפה ✓' : 'עדיין יורדים מתחת לרצפה'}</span></button>`).join('')}</div>
+      <span class="muted small">${o.ok ? 'מספיק – החיסכון לחירום נשאר בצד ✓' : 'עוזר, אבל לא מספיק לבד'}</span></button>`).join('')}</div>
     <p class="src">לחיצה מראה גרף. שום דבר לא משתנה בלי אישור.</p>`, (root) => {
     root.querySelectorAll('[data-opt]').forEach((b) => (b.onclick = () => openOption(dec.options[b.dataset.opt])));
   });
@@ -162,11 +162,11 @@ function openOption(o) {
   openSheet(`
     <h3>${esc(o.t)}</h3>
     <div class="grid2">
-      <div class="kpi"><div class="k">שפל היום</div><div class="v">${money(base.low.cushion)}</div><div class="src">${monthName(base.low.ym)}</div></div>
-      <div class="kpi"><div class="k">שפל עם השינוי</div><div class="v ${f.floorBreak ? 'warn-t' : 'ok-t'}">${money(f.low.cushion)}</div><div class="src">${monthName(f.low.ym)}</div></div>
+      <div class="kpi"><div class="k">בלי שינוי – הכי נמוך</div><div class="v">${money(base.low.cushion)}</div><div class="src">${monthName(base.low.ym)}</div></div>
+      <div class="kpi"><div class="k">עם השינוי – הכי נמוך</div><div class="v ${f.floorBreak ? 'warn-t' : 'ok-t'}">${money(f.low.cushion)}</div><div class="src">${monthName(f.low.ym)}</div></div>
     </div>
     <div style="margin:12px 0">${cushionChart(f.months, s.settings.floor, { compare: base.months })}</div>
-    <div class="legend"><span><i style="background:var(--gold)"></i>עם השינוי</span><span><i style="background:var(--ink3)"></i>היום</span><span><i style="background:var(--bad)"></i>רצפה</span></div>
+    <div class="legend"><span><i style="background:var(--gold)"></i>עם השינוי</span><span><i style="background:var(--ink3)"></i>היום</span><span><i style="background:var(--bad)"></i>קו אדום</span></div>
     ${o.over ? '<button class="btn block" id="adopt" style="margin-top:14px">לאמץ לתוכנית (התחזית תתעדכן)</button>' : ''}
     <p class="src">אימוץ משנה רק את ההנחות בתחזית – לא כסף אמיתי. ${o.over?.noamMode ? 'לפני חתימה על משרה – לאמת מול ביטוח לאומי (דמי לידה).' : ''}</p>`, (root) => {
     const b = $('#adopt', root);
@@ -187,9 +187,9 @@ function moneyView(s) {
     <div class="chips" style="margin-bottom:12px">${months.map((m) => `<button class="chip ${m === moneyMonth ? 'on' : ''}" data-m="${m}">${monthName(m, true)}</button>`).join('')}</div>
     <section class="card">
       <div class="grid2" style="grid-template-columns:1fr 1fr 1fr">
-        <div><div class="muted small">הכנסות</div><div class="ok-t" style="font-weight:700">${money(ms.income)}</div></div>
-        <div><div class="muted small">הוצאות</div><div style="font-weight:700">${money(ms.expense)}</div></div>
-        <div><div class="muted small">נטו</div><div class="${ms.net < 0 ? 'bad-t' : 'ok-t'}" style="font-weight:700">${money(ms.net, { plus: true })}</div></div>
+        <div><div class="muted small">נכנס</div><div class="ok-t" style="font-weight:700">${money(ms.income)}</div></div>
+        <div><div class="muted small">יצא</div><div style="font-weight:700">${money(ms.expense)}</div></div>
+        <div><div class="muted small">נשאר</div><div class="${ms.net < 0 ? 'bad-t' : 'ok-t'}" style="font-weight:700">${money(ms.net, { plus: true })}</div></div>
       </div>
       ${ms.saving ? `<div class="src" style="margin-top:8px">הופקד לחיסכון: ${money(ms.saving)} (לא נספר כהוצאה)</div>` : ''}
       ${!ms.count ? `<div class="src" style="margin-top:8px">אין תנועות לחודש הזה עדיין.</div>` : ''}
@@ -200,7 +200,7 @@ function moneyView(s) {
       <button class="btn ghost" data-act="alltx">כל התנועות</button>
     </div>
 
-    <div class="section-title">מעטפות – ${money(env.left)} נשאר מתוך ${money(env.budget)} <button class="link" data-act="budget">עריכה</button></div>
+    <div class="section-title">כמה נשאר בכל נושא <button class="link" data-act="budget">עריכה</button></div>
     <section class="card">
       ${env.list.map((e) => {
         const cls = e.pct > 1 ? 'bad' : e.pct > 0.85 ? 'warn' : 'ok';
@@ -210,7 +210,7 @@ function moneyView(s) {
       }).join('')}
     </section>
 
-    <div class="section-title">קבועות החודש</div>
+    <div class="section-title">תשלומים קבועים החודש</div>
     <section class="card">
       ${fixed.map((f) => `<div class="item" data-cat="${f.cat.id}"><span class="ic">${f.cat.icon}</span><div class="main"><div class="t">${esc(f.cat.name)}</div><div class="s">צפוי ${money(f.expected)}${f.cat.until ? ` · עד ${monthName(f.cat.until, true)}` : ''}</div></div>
         <span class="amt ${f.paid >= f.expected * 0.95 ? 'ok-t' : 'muted'}">${f.paid ? money(f.paid) : 'טרם'}</span></div>`).join('')}
@@ -269,7 +269,7 @@ function openTx(txId) {
     <div class="row"><span class="muted">${fmtDate(t.date)}${t.chargeDate ? ` · חיוב ${fmtDate(t.chargeDate)}` : ''} · ${t.source === 'leumi' ? 'עו"ש לאומי' : t.source === 'max' ? 'מקס' : 'ידני'}</span><b>${money(t.amount, { cents: true, plus: true })}</b></div>
     ${t.excluded ? `<div class="alert warn" style="margin-top:10px"><span class="ai">ℹ</span><span>${esc(t.excludedWhy || 'לא נספר')}</span></div>` : ''}
     <label class="f">קטגוריה</label>${catPicker(s, t.cat)}
-    <label class="f"><input type="checkbox" id="rule" checked> לסווג ככה גם בעתיד כל תנועה עם "<span id="rw">${esc(words)}</span>"</label>
+    <label class="f"><input type="checkbox" id="rule" checked> לשייך ככה גם בעתיד כל הוצאה עם "<span id="rw">${esc(words)}</span>"</label>
     <label class="f">הערה</label><input class="in" id="note" value="${esc(t.note || '')}">
     <div class="row" style="margin-top:14px;gap:8px"><button class="btn block" id="save">שמירה</button>
     ${t.source === 'manual' ? '<button class="btn danger" id="del">מחיקה</button>' : ''}</div>`, (root) => {
@@ -328,7 +328,7 @@ function openBudget() {
   const list = s.categories.filter((c) => !c.deleted && ['variable', 'fixed', 'dimona'].includes(c.group));
   const avg = calc.actualAverages(s);
   openSheet(`<h3>תקציב חודשי</h3>
-    ${avg ? `<p class="src">ממוצע בפועל (${avg.months.map((m) => monthName(m, true)).join(', ')}): משתנות ${money(avg.variable)}, קבועות ${money(avg.fixed)}</p>` : '<p class="src">אחרי ייבוא ראשון יופיע כאן הממוצע בפועל להשוואה.</p>'}
+    ${avg ? `<p class="src">ממוצע בפועל (${avg.months.map((m) => monthName(m, true)).join(', ')}): שוטף ${money(avg.variable)}, קבועים ${money(avg.fixed)}</p>` : '<p class="src">אחרי ייבוא ראשון יופיע כאן הממוצע בפועל להשוואה.</p>'}
     <table class="t"><tr><th>קטגוריה</th><th>₪ לחודש</th></tr>
     ${list.map((c) => `<tr><td>${c.icon} ${esc(c.name)}${c.src ? `<div class="src">${esc(c.src)}</div>` : ''}</td><td style="width:110px"><input class="in" data-b="${c.id}" inputmode="numeric" value="${Math.round(c.budget / 100)}" style="padding:8px;direction:ltr"></td></tr>`).join('')}
     </table><button class="btn block" id="sv" style="margin-top:14px">שמירה</button>`, (root) => {
@@ -508,29 +508,29 @@ function future(s) {
         <div class="src">${esc(g.note || '')}</div></div></div></section>`;
     }).join('')}
 
-    <div class="section-title">תחזית כרית עד ${monthName(calc.horizonEnd(s))} ${sandbox ? '<span class="tag warn">מה-אם (לא נשמר)</span>' : ''}</div>
+    <div class="section-title">כמה יהיה בחיסכון לחירום עד ${monthName(calc.horizonEnd(s))} ${sandbox ? '<span class="tag warn">מה-אם (לא נשמר)</span>' : ''}</div>
     <section class="card">
       <div class="grid2" style="margin-bottom:10px">
-        <div class="kpi"><div class="k">שפל צפוי</div><div class="v ${f.low.cushion < s.settings.floor ? 'warn-t' : 'ok-t'}">${money(f.low.cushion)}</div><div class="src">${monthName(f.low.ym)}</div></div>
-        <div class="kpi"><div class="k">רצפה</div><div class="v">${money(s.settings.floor)}</div><div class="src">${f.floorBreak ? 'נשברת ב' + monthName(f.floorBreak.ym) : 'מחזיקה ✓'}</div></div>
+        <div class="kpi"><div class="k">הכי נמוך שזה יגיע</div><div class="v ${f.low.cushion < s.settings.floor ? 'warn-t' : 'ok-t'}">${money(f.low.cushion)}</div><div class="src">${monthName(f.low.ym)}</div></div>
+        <div class="kpi"><div class="k">הקו האדום</div><div class="v">${money(s.settings.floor)}</div><div class="src">${f.floorBreak ? 'יורדים מתחתיו ב' + monthName(f.floorBreak.ym) : 'לא יורדים מתחתיו ✓'}</div></div>
       </div>
       ${cushionChart(f.months, s.settings.floor, { compare: sandbox ? base.months : null })}
-      <div class="legend"><span><i style="background:var(--gold)"></i>${sandbox ? 'מה-אם' : 'תחזית'}</span>${sandbox ? '<span><i style="background:var(--ink3)"></i>התוכנית</span>' : ''}<span><i style="background:var(--bad)"></i>רצפה</span></div>
-      <div class="src" style="margin-top:6px">היום הכרית מכסה ${cover.toFixed(1)} חודשי הוצאה חיונית. דמי לידה (הערכה, לאמת מול ביטוח לאומי): ${f.maternity.daily} ₪ ליום · ${esc(f.maternity.basis)}.</div>
+      <div class="legend"><span><i style="background:var(--gold)"></i>${sandbox ? 'מה יקרה אם' : 'החיסכון בסוף כל חודש'}</span>${sandbox ? '<span><i style="background:var(--ink3)"></i>התוכנית</span>' : ''}<span><i style="background:var(--bad)"></i>קו אדום</span></div>
+      <div class="src" style="margin-top:6px">כל נקודה = כמה יהיה בחיסכון לחירום בסוף אותו חודש. נקודה אדומה = מתחת לקו האדום. היום יש בו מספיק ל-${cover.toFixed(1)} חודשים של הוצאות הכרחיות.</div>
       <button class="link" id="fcTable" style="margin-top:6px">פירוט חודש-חודש ←</button>
     </section>
 
-    <div class="section-title">מה אם…</div>
+    <div class="section-title">מה יקרה אם…</div>
     <section class="card">
       <label class="f">${esc(calc.partner(s))}${s.settings.dueDate ? ' עד הלידה' : ''}</label>
       <div class="seg" id="noam">${[['none', 'בלי הכנסה'], ['job', 'משרה'], ['unemployment', 'אבטלה'], ['business', 'עסק']].map(([k, l]) => `<button data-n="${k}" class="${sc.noamMode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      ${sc.noamMode === 'job' || sc.noamMode === 'business' ? `${slider('noamAmount', 'נטו לחודש', 9000, 100)}<label class="f">מתחילה ב</label><select class="in" data-sel="noamStart">${monthsOpts(sc.noamStart)}</select>` : ''}
+      ${sc.noamMode === 'job' || sc.noamMode === 'business' ? `${slider('noamAmount', 'כמה תרוויח בחודש (נטו)', 9000, 100)}<label class="f">מתחילה ב</label><select class="in" data-sel="noamStart">${monthsOpts(sc.noamStart)}</select>` : ''}
       ${slider('reserves', 'מילואים בממוצע לחודש', 12000, 250)}
       ${slider('excellence', 'הפקדה לתיק ההשקעות', 2000, 100)}
       ${slider('carExtra', 'רכב – תוספת על הרכב הישן', 30000, 1000)}
       <label class="f">קונים רכב ב</label><select class="in" data-sel="carMonth">${monthsOpts(sc.carMonth)}</select>
       ${slider('peresMonthly', 'שכר לימוד לחודש', 2000, 50)}
-      <label class="f">הוצאות משתנות</label>
+      <label class="f">הוצאות שוטפות (סופר, דלק, בילויים…)</label>
       <div class="seg" id="vm"><button data-v="budget" class="${sc.variableMode === 'budget' ? 'on' : ''}">לפי תקציב (${money(calc.forecast(s, { variableMode: 'budget' }).variable)})</button><button data-v="actual" class="${sc.variableMode === 'actual' ? 'on' : ''}">כמו בפועל (${money(sc.variableActual)})</button></div>
       ${sandbox ? `<div class="row" style="gap:8px;margin-top:14px"><button class="btn block" id="keep">לשמור כתוכנית</button><button class="btn ghost" id="undo">ביטול</button></div>` : ''}
     </section>
@@ -544,9 +544,9 @@ function future(s) {
       <div id="cres" style="margin-top:12px"></div>
     </section>
 
-    <div class="section-title">שווי ונכסים <button class="link" id="accEdit">עדכון</button></div>
+    <div class="section-title">כל מה שיש לנו <button class="link" id="accEdit">עדכון</button></div>
     <section class="card">${Object.values(s.accounts).map((a) => `<div class="item" style="cursor:default"><div class="main"><div class="t">${esc(a.name)}</div><div class="s">נכון ל-${fmtDate(a.asOf)}${a.note ? ' · ' + esc(a.note) : ''}</div></div><span class="amt">${money(a.balance)}</span></div>`).join('')}
-      <div class="row" style="margin-top:8px"><b>שווי נקי (הערכה)</b><b class="gold-t">${money(sum(Object.values(s.accounts), (a) => a.balance))}</b></div></section>`;
+      <div class="row" style="margin-top:8px"><b>סה"כ, אחרי המשכנתא (הערכה)</b><b class="gold-t">${money(sum(Object.values(s.accounts), (a) => a.balance))}</b></div></section>`;
 
   const setSand = (k, v) => { sandbox = { ...(sandbox || s.scenario), [k]: v }; render(); };
   view.querySelectorAll('[data-s]').forEach((r) => {
@@ -566,13 +566,13 @@ function future(s) {
     if (!a) return;
     const r = calc.canAfford(getState(), { amount: a, payments: Math.max(1, Number($('#cp').value) || 1), cat: $('#cc').value });
     $('#cres').innerHTML = `<div class="alert ${r.verdict}"><span class="ai">${r.verdict === 'ok' ? '✓' : r.verdict === 'warn' ? '!' : '✗'}</span><span><b>${esc(r.text)}</b><br>
-      ${r.envelope ? `מעטפת ${esc(r.envelope.cat.name)}: נשאר ${money(r.envelope.left)} החודש. ` : ''}שפל הכרית: ${money(r.lowBefore.cushion)} ← ${money(r.lowAfter.cushion)}.</span></div>`;
+      ${r.envelope ? `ב${esc(r.envelope.cat.name)} נשאר ${money(r.envelope.left)} החודש. ` : ''}החיסכון לחירום בנקודה הכי נמוכה: ${money(r.lowBefore.cushion)} ← ${money(r.lowAfter.cushion)}.</span></div>`;
   };
 }
 
 function openForecastTable(f) {
   openSheet(`<h3>פירוט חודש-חודש</h3>
-    <table class="t"><tr><th>חודש</th><th>נכנס</th><th>יוצא</th><th>כרית</th></tr>
+    <table class="t"><tr><th>חודש</th><th>נכנס</th><th>יוצא</th><th>בחיסכון</th></tr>
     ${f.months.map((m) => `<tr data-fm="${m.ym}" style="cursor:pointer"><td>${monthName(m.ym, true)}</td><td>${money(m.income)}</td><td>${money(m.expense)}</td><td class="${m.cushion < getState().settings.floor ? 'warn-t' : ''}"><b>${money(m.cushion)}</b></td></tr>`).join('')}
     </table><div id="fmd" style="margin-top:12px"></div><p class="src">ההנחות: המשכורת הקבועה לפי החודש החלש, מילואים לא בבסיס, הכנסת בן/בת הזוג לפי הבחירה. משכורת נכנסת בחודש שאחרי העבודה. דמי לידה בתשלום אחד חודשיים אחרי הלידה (הערכה).</p>`, (root) => {
     root.querySelectorAll('[data-fm]').forEach((tr) => (tr.onclick = () => {
@@ -601,7 +601,7 @@ function openGoal(id) {
 
 function openBalances() {
   const s = getState();
-  openSheet(`<h3>עדכון יתרות</h3><p class="src">עו"ש מתעדכן לבד מהייבוא. כאן אפשר לעדכן ידנית (למשל אחרי העברה מהכרית).</p>
+  openSheet(`<h3>עדכון יתרות</h3><p class="src">עו"ש מתעדכן לבד מהייבוא. כאן אפשר לעדכן ידנית (למשל אחרי העברה מהחיסכון לחירום).</p>
     ${Object.entries(s.accounts).map(([k, a]) => `<label class="f">${esc(a.name)} <span class="src">(נכון ל-${fmtDate(a.asOf)})</span></label><input class="in" data-acc="${k}" inputmode="decimal" value="${(a.balance / 100).toFixed(2)}" style="direction:ltr;text-align:right">`).join('')}
     <button class="btn block" id="bs" style="margin-top:14px">שמירה (תאריך: היום)</button>`, (root) => {
     $('#bs', root).onclick = () => {
@@ -698,7 +698,7 @@ function openSettings() {
     <div class="row" style="gap:8px;margin-top:10px"><button class="btn block" id="conn">חיבור ובדיקה</button><button class="btn ghost" id="snow">סנכרון</button></div>
     <div id="cres" class="src" style="margin-top:8px">${config.lastSync ? 'סנכרון אחרון: ' + new Date(config.lastSync).toLocaleString('he-IL') : ''}</div>
     <hr class="sep"><b>כללי</b>
-    <div class="grid2"><div><label class="f">רצפת כרית (₪)</label><input class="in" id="floor" inputmode="numeric" value="${s.settings.floor / 100}"></div>
+    <div class="grid2"><div><label class="f">קו אדום לחיסכון (₪)</label><input class="in" id="floor" inputmode="numeric" value="${s.settings.floor / 100}"></div>
     <div><label class="f">הוצאה חיונית לחודש</label><input class="in" id="ess" inputmode="numeric" value="${s.settings.essential / 100}"></div></div>
     <button class="btn ghost block" id="gsave" style="margin-top:10px">שמירת כללי</button>
     <hr class="sep"><b>גיבוי</b>
