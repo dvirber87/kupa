@@ -12,11 +12,16 @@ const H = {
   credit: ['בזכות', 'זכות'],
   amount: ['סכום חיוב', 'סכום החיוב', 'סכום בש"ח', 'סכום'],
   balance: ['היתרה בש"ח', 'יתרה בש"ח', 'יתרה'],
-  ref: ['אסמכתא'],
+  ref: ['אסמכתא', 'אסמכתה'],
   category: ['קטגוריה', 'ענף'],
   card: ['4 ספרות אחרונות של כרטיס האשראי', 'ספרות אחרונות', 'כרטיס'],
   type: ['סוג עסקה', 'סוג'],
 };
+
+// שורת עו"ש שהיא חיוב מרוכז של חברת אשראי (לא הוצאה – הפירוט מגיע מקובץ האשראי)
+const CARD_BILL = /מקס איט|max it|לאומי-? ?מקס|ישראכרט|לאומי קארד|כ\.א\.ל|כאל |אמריקן אקספרס|דיינרס/i;
+// שורת דביט בלי שם בית עסק
+const GENERIC_DEBIT = /^(לאומי )?דביט|זיכוי מיידי/;
 
 function mapHeader(row) {
   const map = {};
@@ -154,7 +159,7 @@ export async function prepareImport(state, files) {
           id, date, chargeDate, amount, desc, source: src, card, balance,
           debit: src === 'max' && (debitSheet || /דביט|מיידי/.test(type)),
           installment: /תשלומים/.test(type) ? type : '',
-          cat: classify(state, rawDesc, { maxCat, source: src, amount }),
+          cat: src === 'leumi' && CARD_BILL.test(rawDesc) && !/סטוק/.test(rawDesc) ? 'card_bill' : classify(state, rawDesc, { maxCat, source: src, amount }),
           order: i, sheet: sh.name, file: file.name,
         });
         fileRows++;
@@ -172,11 +177,19 @@ export async function prepareImport(state, files) {
   // דביט: עסקה שמופיעה גם בעו"ש וגם במקס נספרת פעם אחת (מסירים מצד מקס)
   const leumiAll = [...state.transactions.filter((t) => t.source === 'leumi' && !t.deleted), ...rows.filter((r) => r.source === 'leumi')];
   const usedL = new Set();
+  // אם בעו"ש כתוב רק "לאומי דביט" (בלי שם בית העסק) – שומרים את שורת מקס ומוציאים את שורת הבנק.
+  // אם בעו"ש יש שם בית עסק – להפך.
   let debitMatched = 0, debitUnmatched = 0;
+  const excludeExisting = [];
   for (const r of fresh.filter((x) => x.debit)) {
-    const m = leumiAll.find((l) => !usedL.has(l.id) && l.amount === r.amount && Math.abs(new Date(l.date) - new Date(r.date)) <= 4 * 86400000);
-    if (m) { usedL.add(m.id); r.excluded = true; r.excludedWhy = 'דביט – נספר בעו"ש'; debitMatched++; }
-    else debitUnmatched++;
+    const m = leumiAll.find((l) => !usedL.has(l.id) && !l.excluded && l.cat !== 'card_bill' && l.amount === r.amount && Math.abs(new Date(l.date) - new Date(r.date)) <= 4 * 86400000);
+    if (!m) { debitUnmatched++; continue; }
+    usedL.add(m.id); debitMatched++;
+    r.debitPair = m.id;
+    if (GENERIC_DEBIT.test(m.desc)) {
+      m.excluded = true; m.excludedWhy = 'דביט – הפירוט נמצא במקס';
+      if (!rows.includes(m)) excludeExisting.push(m.id);
+    } else { r.excluded = true; r.excludedWhy = 'דביט – נספר בעו"ש'; }
   }
 
   const checks = runChecks(state, rows);
@@ -191,7 +204,7 @@ export async function prepareImport(state, files) {
     latestBalance = { amount: pick.balance, date: day };
   }
   const uncat = fresh.filter((r) => r.cat === 'uncat' && !r.excluded);
-  return { rows, fresh, dup, report, checks, debitMatched, debitUnmatched, latestBalance, cardLabels, uncat };
+  return { rows, fresh, dup, report, checks, debitMatched, debitUnmatched, latestBalance, cardLabels, uncat, excludeExisting };
 }
 
 /** בדיקות אמינות: רציפות יתרות בעו"ש, וחיובי כרטיס מול פירוט מקס. */
@@ -214,18 +227,56 @@ export function runChecks(state, rows) {
     out.balanceDir = descOk > ascOk ? 'desc' : 'asc';
     out.balance = { pairs, ok, breaks: pairs - ok, pass: pairs > 0 && ok === pairs };
   }
+  // חיובי כרטיס: כל חיוב בעו"ש צריך להתאים בדיוק לצירוף של קבוצות עסקאות במקס (כרטיס + תאריך חיוב) בטווח של 5 ימים.
   const allMax = [...state.transactions.filter((t) => t.source === 'max' && !t.deleted), ...rows.filter((r) => r.source === 'max')];
-  const uniqMax = [...new Map(allMax.map((t) => [t.id, t])).values()].filter((t) => !t.debit);
-  const bills = rows.filter((r) => r.source === 'leumi' && r.cat === 'card_bill');
+  const uniqMax = [...new Map(allMax.map((t) => [t.id, t])).values()].filter((t) => t.chargeDate && !t.debitPair);
+  const allLeumi = [...new Map([...state.transactions.filter((t) => t.source === 'leumi' && !t.deleted), ...rows.filter((r) => r.source === 'leumi')].map((t) => [t.id, t])).values()];
+  const bills = allLeumi.filter((r) => r.cat === 'card_bill' && rows.includes(r)).sort((a, b) => (a.date < b.date ? -1 : 1));
   if (bills.length && uniqMax.length) {
-    const minMax = uniqMax.reduce((a, t) => ((t.chargeDate || t.date) < a ? (t.chargeDate || t.date) : a), '9999');
-    const results = bills.filter((b) => b.date >= minMax).map((b) => {
-      const near = uniqMax.filter((t) => t.chargeDate && Math.abs(new Date(t.chargeDate) - new Date(b.date)) <= 4 * 86400000);
-      const detail = sum(near, (t) => t.amount);
-      return { date: b.date, bill: b.amount, detail, diff: b.amount - detail };
-    });
-    const pass = results.filter((x) => x.diff === 0).length;
-    out.cards = { total: results.length, pass, results, ok: results.length > 0 && pass === results.length };
+    const day = (s) => Math.round(new Date(s).getTime() / 86400000);
+    const groups = Object.values(uniqMax.reduce((g, t) => {
+      const k = t.card + '|' + t.chargeDate + '|' + (t.debit ? 'd' : '');
+      (g[k] ||= { key: k, card: t.card, date: t.chargeDate, amount: 0, used: false }).amount += t.amount;
+      return g;
+    }, {}));
+    // חברת האשראי לפעמים מפצלת חיוב של מחזור אחד לכמה שורות בעו"ש – מאחדים חיובים שקרובים זה לזה (עד 5 ימים)
+    const clusters = [];
+    for (const b of bills) {
+      const last = clusters[clusters.length - 1];
+      if (last && day(b.date) - day(last.lastDate) <= 5) { last.amount += b.amount; last.lastDate = b.date; last.parts.push(b); }
+      else clusters.push({ date: b.date, lastDate: b.date, amount: b.amount, parts: [b] });
+    }
+    const results = [];
+    for (const b of clusters) {
+      const cand = groups.filter((g) => !g.used && day(g.date) >= day(b.date) - 5 && day(g.date) <= day(b.lastDate) + 5).slice(0, 14);
+      let best = null;
+      for (let mask = 1; mask < 1 << cand.length; mask++) {
+        let s = 0, n = 0;
+        for (let i = 0; i < cand.length; i++) if (mask & (1 << i)) { s += cand[i].amount; n++; }
+        if (s === b.amount && (!best || n < best.n)) best = { mask, n };
+      }
+      if (best) cand.forEach((g, i) => { if (best.mask & (1 << i)) g.used = true; });
+      const near = sum(cand, (g) => g.amount);
+      results.push({ date: b.date, bill: b.amount, detail: best ? b.amount : near, diff: best ? 0 : b.amount - near, matched: !!best });
+    }
+    // חיוב שלא נמצא לו צירוף מדויק: מנסים אותו לבד (אולי הוא חיוב נפרד בתוך אותו טווח)
+    for (const r of results.filter((x) => !x.matched)) {
+      const cl = clusters.find((c) => c.date === r.date);
+      if (!cl || cl.parts.length < 2) continue;
+      r.partial = [];
+      for (const part of cl.parts) {
+        const cand = groups.filter((g) => !g.used && Math.abs(day(g.date) - day(part.date)) <= 5).slice(0, 14);
+        let hit = null;
+        for (let mask = 1; mask < 1 << cand.length && !hit; mask++) { let s = 0; for (let i = 0; i < cand.length; i++) if (mask & (1 << i)) s += cand[i].amount; if (s === part.amount) hit = mask; }
+        if (hit) cand.forEach((g, i) => { if (hit & (1 << i)) g.used = true; });
+        else r.partial.push({ date: part.date, bill: part.amount });
+      }
+    }
+    const from = bills[0].date, to = bills[bills.length - 1].date;
+    const outside = groups.filter((g) => !g.used && g.date >= from && g.date <= to);
+    const pass = results.filter((x) => x.matched).length;
+    out.cards = { total: results.length, pass, results, ok: pass === results.length,
+      outside: { count: outside.length, amount: sum(outside, (g) => g.amount), cards: [...new Set(outside.map((g) => g.card))] } };
   }
   for (const src of ['leumi', 'max']) {
     const rs = rows.filter((r) => r.source === src);
@@ -238,6 +289,7 @@ export const describeCheck = (c) => {
   const lines = [];
   if (c.balance) lines.push({ ok: c.balance.pass, t: `רציפות יתרות בעו"ש: ${c.balance.ok}/${c.balance.pairs} מעברים${c.balance.pass ? ' – פער ₪0' : ` – ${c.balance.breaks} שבירות`}` });
   if (c.cards) lines.push({ ok: c.cards.ok, t: `חיובי כרטיס מול פירוט מקס: ${c.cards.pass}/${c.cards.total} תואמים${c.cards.ok ? ' – פער ₪0' : ''}` });
-  if (c.cards && !c.cards.ok) for (const r of c.cards.results.filter((x) => x.diff !== 0).slice(0, 4)) lines.push({ ok: false, t: `  ${r.date}: חיוב ${nis(-r.bill, { cents: true })}, פירוט ${nis(-r.detail, { cents: true })}` });
+  if (c.cards && !c.cards.ok) for (const r of c.cards.results.filter((x) => !x.matched).slice(0, 4)) lines.push({ ok: false, t: `  ${r.date}: חיוב ${nis(-r.bill, { cents: true })} בלי פירוט תואם במקס` });
+  if (c.cards?.outside?.count) lines.push({ ok: true, t: `עסקאות מקס שלא חויבו בעו"ש לאומי (${c.cards.outside.cards.join(', ')} – כנראה מחויבים בחשבון אחר): ${c.cards.outside.count} חיובים, ${nis(-c.cards.outside.amount, { cents: true })}. נספרות כהוצאה.` });
   return lines;
 };

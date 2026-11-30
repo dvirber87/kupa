@@ -355,6 +355,7 @@ function showImportReport(root, p) {
         if (man && !tx.excluded) { man.deleted = true; man.note = 'הוחלף בייבוא'; touch(man); tx.cat = man.cat !== 'uncat' ? man.cat : tx.cat; }
         st.transactions.push(touch(tx));
       }
+      for (const id of p.excludeExisting || []) { const t = st.transactions.find((x) => x.id === id); if (t) { t.excluded = true; t.excludedWhy = 'דביט – הפירוט נמצא במקס'; touch(t); } }
       st.settings.cardLabels = p.cardLabels; touch(st.settings);
       if (p.latestBalance && p.latestBalance.date >= st.accounts.checking.asOf) {
         Object.assign(st.accounts.checking, { balance: p.latestBalance.amount, asOf: p.latestBalance.date, note: 'מהייבוא' }); touch(st.accounts.checking);
