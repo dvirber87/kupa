@@ -70,7 +70,7 @@ function home(s) {
       if (!t) { $('#joinText').focus(); return toast('הדביקו את הקישור בשדה שמתחת'); }
       joinFrom(t);
     };
-    $('#joinText').oninput = (e) => { if (e.target.value.includes('#join=')) joinFrom(e.target.value); };
+    $('#joinText').oninput = (e) => { if (/#(join|j)=/.test(e.target.value)) joinFrom(e.target.value); };
     return;
   }
   // מסך הבית: מספר אחד גדול, שתי משבצות, צעד אחד הבא. כל השאר – בלחיצה.
@@ -759,12 +759,17 @@ const isStandalone = () => window.matchMedia('(display-mode: standalone)').match
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 let lastJoinLink = '';
 
-function makeJoinLink(name) { return `${appUrl()}#join=${b64e({ u: config.url, c: config.code, n: name })}`; }
+// קישור קצר: רק מזהה הפריסה + קוד + שם (כדי שוואטסאפ יזהה אותו כקישור לחיץ)
+function makeJoinLink(name) {
+  const dep = (config.url.match(/\/macros\/s\/([\w-]+)\/exec/) || [])[1];
+  return `${appUrl()}#j=${b64e({ d: dep, c: config.code, n: name })}`;
+}
 
 async function joinFrom(text) {
-  const m = String(text || '').match(/#join=([\w-]+)/);
+  const m = String(text || '').match(/#(?:join|j)=([\w-]+)/);
   let d = null;
   try { d = m && b64d(m[1]); } catch { d = null; }
+  if (d && d.d && !d.u) d.u = `https://script.google.com/macros/s/${d.d}/exec`;
   if (!d || !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(d.u) || !d.c) { toast('הקישור לא תקין – בקשו קישור חדש'); return false; }
   lastJoinLink = String(text).trim();
   config.url = d.u; config.code = d.c;
@@ -782,13 +787,22 @@ async function joinFrom(text) {
 function invitePartner() {
   const name = other();
   const link = makeJoinLink(name);
-  const msg = `היי ${name} 💛 זו האפליקציה של הכסף של הבית ("הקופה").\n\n`
-    + `1️⃣ לחצי על הקישור – הוא מחבר אותך אוטומטית:\n${link}\n\n`
-    + `2️⃣ באייפון: כפתור השיתוף ⬆ למטה ← "הוספה למסך הבית" ← "הוספה".\n`
-    + `3️⃣ פותחים את "הקופה" מהאייקון, ואם מבקש – "הדבקת קישור ההצטרפות" (הקישור הזה).\n\n`
+  // הקישור בשורה נפרדת בסוף, וגם כשדה url – כך וואטסאפ מציג אותו כקישור לחיץ
+  const msg = `היי ${name} 💛 זו האפליקציה של הכסף של הבית ("הקופה").\n`
+    + `1. לחצי על הקישור למטה – הוא מחבר אותך לבד.\n`
+    + `2. באייפון: כפתור השיתוף ⬆ ← "הוספה למסך הבית".\n`
+    + `3. פותחים מהאייקון ← "הדבקת קישור ההצטרפות".\n`
     + `🔒 הקישור אישי, לא להעביר הלאה.`;
-  if (navigator.share) navigator.share({ text: msg }).catch(() => {});
-  else navigator.clipboard.writeText(msg).then(() => toast('ההודעה הועתקה – הדביקו בוואטסאפ'), () => openSheet(`<h3>העתיקו ושלחו</h3><textarea class="in" rows="12">${esc(msg)}</textarea>`));
+  const full = `${msg}\n\n${link}`;
+  openSheet(`<h3>שליחת קישור ל${esc(name)}</h3>
+    <p class="muted" style="margin-top:-4px">בוחרים איך לשלוח:</p>
+    <a class="btn block" id="waSend" style="display:block;text-align:center;text-decoration:none;font-size:17px;padding:16px" href="https://wa.me/?text=${encodeURIComponent(full)}" target="_blank" rel="noopener">💬 שליחה בוואטסאפ</a>
+    <button class="btn ghost block" id="shareSend" style="margin-top:10px">שיתוף בדרך אחרת</button>
+    <button class="btn ghost block" id="copySend" style="margin-top:10px">📋 העתקת הקישור בלבד</button>
+    <p class="src" style="margin-top:12px">בוואטסאפ: בוחרים את ${esc(name)} ← שליחה. הקישור יופיע כחול ולחיץ.</p>`, (root) => {
+    $('#shareSend', root).onclick = () => { if (navigator.share) navigator.share({ title: 'הקופה', text: msg, url: link }).catch(() => {}); else toast('השיתוף לא נתמך כאן – השתמשו בוואטסאפ או בהעתקה'); };
+    $('#copySend', root).onclick = () => navigator.clipboard.writeText(link).then(() => toast('הקישור הועתק ✓ – הדביקו בוואטסאפ'), () => toast('לא הצלחתי להעתיק'));
+  });
 }
 
 function openInstallHelp(justJoined) {
@@ -818,7 +832,7 @@ onChange((s) => {
   if (!config.meWanted && (!config.me || !s.settings.names.includes(config.me))) { config.me = s.settings.names[0]; saveConfig(); }
 });
 function checkJoinHash() {
-  if (!location.hash.startsWith('#join=')) return;
+  if (!/^#(join|j)=/.test(location.hash)) return;
   const link = location.href;
   history.replaceState(null, '', location.pathname); // הקוד לא נשאר בשורת הכתובת
   setTimeout(() => joinFrom(link), 300);
