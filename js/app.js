@@ -59,9 +59,18 @@ function home(s) {
     view.innerHTML = `<section class="card hero"><div style="position:relative;z-index:1">
       <div class="hero-label">ברוכים הבאים</div>
       <div class="hero-big" style="font-size:34px">הקופה של הבית</div>
-      <p class="hero-sub" style="line-height:1.7">כדי לטעון את הנתונים שלכם ולסנכרן בין הטלפונים, מחברים פעם אחת את הגיליון ב-Google (כתובת השרת והקוד המשפחתי מהמדריך).</p>
-      <button class="btn block" id="welcomeGo" style="margin-top:10px">חיבור עכשיו</button></div></section>`;
+      <p class="hero-sub" style="line-height:1.7">קיבלת קישור הצטרפות בוואטסאפ? העתיקו אותו (לחיצה ארוכה ← העתקה) ולחצו כאן:</p>
+      <button class="btn block" id="joinPaste" style="margin-top:10px;font-size:17px;padding:16px">📋 הדבקת קישור ההצטרפות</button>
+      <input class="in" id="joinText" placeholder="או הדביקו את הקישור כאן" style="margin-top:10px;direction:ltr" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button class="link" id="welcomeGo" style="margin-top:12px">חיבור ידני (כתובת + קוד)</button></div></section>`;
     $('#welcomeGo').onclick = openSettings;
+    $('#joinPaste').onclick = async () => {
+      let t = '';
+      try { t = await navigator.clipboard.readText(); } catch { /* אין הרשאה – נשתמש בשדה */ }
+      if (!t) { $('#joinText').focus(); return toast('הדביקו את הקישור בשדה שמתחת'); }
+      joinFrom(t);
+    };
+    $('#joinText').oninput = (e) => { if (e.target.value.includes('#join=')) joinFrom(e.target.value); };
     return;
   }
   // מסך הבית: מספר אחד גדול, שתי משבצות, צעד אחד הבא. כל השאר – בלחיצה.
@@ -697,6 +706,11 @@ function openSettings() {
     <label class="f">קוד משפחתי <button class="link" id="showCode" type="button">הצגה</button></label><input class="in" id="code" type="password" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" value="${esc(config.code)}" style="direction:ltr">
     <div class="row" style="gap:8px;margin-top:10px"><button class="btn block" id="conn">חיבור ובדיקה</button><button class="btn ghost" id="snow">סנכרון</button></div>
     <div id="cres" class="src" style="margin-top:8px">${config.lastSync ? 'סנכרון אחרון: ' + new Date(config.lastSync).toLocaleString('he-IL') : ''}</div>
+    ${config.url && config.code ? `<hr class="sep"><b>הזמנת ${esc(other())} לאפליקציה</b>
+    <p class="src" style="margin:6px 0">שולחים קישור אחד בוואטסאפ – לחיצה עליו מחברת את הטלפון. הקישור כולל את הקוד המשפחתי, אז שולחים רק ל${esc(other())}.</p>
+    <button class="btn block" id="invite">💬 שליחת קישור ל${esc(other())}</button>` : ''}
+    <hr class="sep"><b>התקנה במסך הבית</b>
+    <button class="btn ghost block" id="howInstall" style="margin-top:8px">איך מוסיפים את הקופה למסך הבית</button>
     <hr class="sep"><b>כללי</b>
     <div class="grid2"><div><label class="f">קו אדום לחיסכון (₪)</label><input class="in" id="floor" inputmode="numeric" value="${s.settings.floor / 100}"></div>
     <div><label class="f">הוצאה חיונית לחודש</label><input class="in" id="ess" inputmode="numeric" value="${s.settings.essential / 100}"></div></div>
@@ -719,6 +733,8 @@ function openSettings() {
       try { const r = await api('ping'); config.hasAi = !!r.hasAi; saveConfig(); $('#cres', root).textContent = `מחובר ✓ ${r.hasAi ? '· יועץ Claude מובנה פעיל' : '· יועץ במצב חינמי (דרך Claude שלכם)'}`; await sync(); }
       catch (e) { $('#cres', root).textContent = e.message === 'unauthorized' ? '✗ קוד משפחתי שגוי' : '✗ לא הצלחתי להתחבר: ' + e.message; }
     };
+    const inv = $('#invite', root); if (inv) inv.onclick = () => invitePartner();
+    $('#howInstall', root).onclick = () => openInstallHelp(false);
     $('#showCode', root).onclick = () => { const c = $('#code', root); c.type = c.type === 'password' ? 'text' : 'password'; };
     $('#snow', root).onclick =() => sync().then(() => toast(syncInfo.status === 'ok' ? 'סונכרן ✓' : syncInfo.error));
     $('#gsave', root).onclick = () => { update((st) => { st.settings.floor = toAg($('#floor', root).value); st.settings.essential = toAg($('#ess', root).value); touch(st.settings); }); toast('נשמר'); };
@@ -734,9 +750,81 @@ function openSettings() {
   });
 }
 
+/* ---------------- הצטרפות בקישור אחד ---------------- */
+const b64e = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64d = (s) => JSON.parse(decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/')))));
+const other = () => getState().settings.names.find((n) => n !== config.me) || 'בן/בת הזוג';
+const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+let lastJoinLink = '';
+
+function makeJoinLink(name) { return `${appUrl()}#join=${b64e({ u: config.url, c: config.code, n: name })}`; }
+
+async function joinFrom(text) {
+  const m = String(text || '').match(/#join=([\w-]+)/);
+  let d = null;
+  try { d = m && b64d(m[1]); } catch { d = null; }
+  if (!d || !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(d.u) || !d.c) { toast('הקישור לא תקין – בקשו קישור חדש'); return false; }
+  lastJoinLink = String(text).trim();
+  config.url = d.u; config.code = d.c;
+  if (d.n) { config.me = d.n; config.meWanted = d.n; }
+  saveConfig();
+  try { const r = await api('ping'); config.hasAi = !!r.hasAi; saveConfig(); }
+  catch (e) { toast(e.message === 'unauthorized' ? 'הקוד בקישור כבר לא בתוקף – בקשו קישור חדש' : 'אין חיבור – נסו שוב עוד רגע'); return false; }
+  toast(`מחובר${d.n === 'נעם' ? 'ת' : ''} ✓ טוען את הנתונים…`);
+  await sync();
+  render();
+  if (!isStandalone()) setTimeout(() => openInstallHelp(true), 800);
+  return true;
+}
+
+function invitePartner() {
+  const name = other();
+  const link = makeJoinLink(name);
+  const msg = `היי ${name} 💛 זו האפליקציה של הכסף של הבית ("הקופה").\n\n`
+    + `1️⃣ לחצי על הקישור – הוא מחבר אותך אוטומטית:\n${link}\n\n`
+    + `2️⃣ באייפון: כפתור השיתוף ⬆ למטה ← "הוספה למסך הבית" ← "הוספה".\n`
+    + `3️⃣ פותחים את "הקופה" מהאייקון, ואם מבקש – "הדבקת קישור ההצטרפות" (הקישור הזה).\n\n`
+    + `🔒 הקישור אישי, לא להעביר הלאה.`;
+  if (navigator.share) navigator.share({ text: msg }).catch(() => {});
+  else navigator.clipboard.writeText(msg).then(() => toast('ההודעה הועתקה – הדביקו בוואטסאפ'), () => openSheet(`<h3>העתיקו ושלחו</h3><textarea class="in" rows="12">${esc(msg)}</textarea>`));
+}
+
+function openInstallHelp(justJoined) {
+  const ios = isIOS();
+  openSheet(`<h3>${justJoined ? 'מחובר ✓ עוד צעד אחד' : 'הוספה למסך הבית'}</h3>
+    <p class="muted" style="margin-top:-4px">כדי שהקופה תיפתח כמו אפליקציה, מאייקון במסך הבית:</p>
+    ${ios ? `
+      ${justJoined ? `<div class="alert"><span class="ai">1</span><span>קודם: <button class="btn" id="copyJoin" style="padding:8px 12px">📋 העתקת הקישור</button><br><span class="small muted">נצטרך אותו עוד רגע, באייקון החדש.</span></span></div>` : ''}
+      <div class="alert"><span class="ai">${justJoined ? 2 : 1}</span><span>לוחצים על כפתור <b>השיתוף ⬆</b> בתחתית המסך של ספארי</span></div>
+      <div class="alert"><span class="ai">${justJoined ? 3 : 2}</span><span>גוללים ובוחרים <b>"הוספה למסך הבית"</b> ← <b>"הוספה"</b></span></div>
+      <div class="alert"><span class="ai">${justJoined ? 4 : 3}</span><span>פותחים את <b>"הקופה"</b> מהאייקון${justJoined ? ' ולוחצים <b>"הדבקת קישור ההצטרפות"</b>' : ''}. זהו!</span></div>`
+    : `
+      <div class="alert"><span class="ai">1</span><span>לוחצים על <b>⋮</b> (שלוש נקודות) למעלה בכרום</span></div>
+      <div class="alert"><span class="ai">2</span><span>בוחרים <b>"התקנת אפליקציה"</b> או <b>"הוספה למסך הבית"</b></span></div>
+      <div class="alert"><span class="ai">3</span><span>פותחים את <b>"הקופה"</b> מהאייקון – כבר מחובר. זהו!</span></div>`}
+    <button class="btn ghost block" data-close style="margin-top:8px">הבנתי</button>`, (root) => {
+    const c = $('#copyJoin', root);
+    if (c) c.onclick = () => navigator.clipboard.writeText(lastJoinLink || makeJoinLink(config.me)).then(() => toast('הועתק ✓'), () => toast('לא הצלחתי להעתיק – אפשר להעתיק מוואטסאפ'));
+    root.querySelectorAll('[data-close]').forEach((el) => (el.onclick = closeSheet));
+  });
+}
+
 /* ---------------- boot ---------------- */
 getState();
-onChange((s) => { if (!config.me || !s.settings.names.includes(config.me)) { config.me = s.settings.names[0]; saveConfig(); } });
+onChange((s) => {
+  if (config.meWanted && s.settings.names.includes(config.meWanted)) { config.me = config.meWanted; delete config.meWanted; saveConfig(); return; }
+  if (!config.meWanted && (!config.me || !s.settings.names.includes(config.me))) { config.me = s.settings.names[0]; saveConfig(); }
+});
+function checkJoinHash() {
+  if (!location.hash.startsWith('#join=')) return;
+  const link = location.href;
+  history.replaceState(null, '', location.pathname); // הקוד לא נשאר בשורת הכתובת
+  setTimeout(() => joinFrom(link), 300);
+}
+checkJoinHash();
+window.addEventListener('hashchange', checkJoinHash);
 if (!config.me) { config.me = getState().settings.names[0]; saveConfig(); }
 render();
 sync().catch(() => {});
