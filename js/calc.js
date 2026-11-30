@@ -182,7 +182,8 @@ export function detectAnomalies(s) {
   const cur = thisMonth(), prev = addMonths(cur, -1);
   const recent = tx.filter((t) => t.date >= addMonths(cur, -2) + '-01');
   // כפול: אותו בית עסק, אותו סכום, תוך יומיים
-  const byKey = groupBy(recent, (t) => `${t.desc.slice(0, 14)}|${t.amount}`);
+  // תשלומים, הוראות קבע וקבועות יורדים באותו סכום שוב ושוב – זה לא כפל
+  const byKey = groupBy(recent.filter((t) => !t.installment && !['fixed', 'dimona'].includes(groupOf(s, t))), (t) => `${t.desc.slice(0, 14)}|${t.amount}|${t.card || ''}`);
   for (const list of Object.values(byKey)) {
     if (list.length < 2) continue;
     list.sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -198,14 +199,69 @@ export function detectAnomalies(s) {
   const older = new Set(tx.filter((t) => t.date < addMonths(cur, -2) + '-01').map((t) => t.desc.slice(0, 14)));
   const mPrev = tx.filter((t) => monthKey(t.date) === prev);
   const mCur = tx.filter((t) => monthKey(t.date) === cur);
+  const shopping = ['super', 'fuel', 'eatout', 'health', 'clothing', 'gifts', 'leisure'];
   for (const t of mCur) {
     const k = t.desc.slice(0, 14);
-    if (older.has(k)) continue;
+    if (older.has(k) || -t.amount < 2000 || shopping.includes(t.cat) || t.installment) continue;
     if (mPrev.some((p) => p.desc.slice(0, 14) === k && p.amount === t.amount)) {
       res.push({ level: 'warn', icon: '🔁', text: `נראה כמו מנוי חדש: ${t.desc} ${nis(-t.amount)} בחודש`, go: 'tx', id: t.id });
     }
   }
   return res.slice(0, 4);
+}
+
+/**
+ * יועץ מובנה: רשימת המלצות קצרות לפי חשיבות, מחושבות מהנתונים העדכניים.
+ * כל המלצה: כותרת קצרה, משפט אחד, ופעולה אחת.
+ */
+export function advice(s) {
+  const out = [];
+  const tp = todayPicture(s);
+  const today = todayISO();
+  const P = partner(s);
+  // 1. הכרית מול הרצפה
+  if (tp.fc.floorBreak) {
+    const dec = topDecision(s);
+    const best = dec.options.find((o) => o.rec);
+    out.push({ pri: tp.fc.zeroBreak ? 100 : 90, level: tp.fc.zeroBreak ? 'bad' : 'warn', icon: '⚠️',
+      title: `הכרית יורדת מתחת לרצפה ב${monthName(tp.fc.floorBreak.ym)}`,
+      text: best ? `הכי משתלם: ${best.t}.` : 'צריך הכנסה נוספת או קיצוץ.',
+      act: 'decision', btn: 'לראות אפשרויות' });
+  }
+  // 2. חריגה ממעטפה החודש
+  const over = tp.env.list.filter((e) => e.budget && e.spent > e.budget).sort((a, b) => (b.spent - b.budget) - (a.spent - a.budget));
+  if (over.length) {
+    const e = over[0];
+    out.push({ pri: 70, level: 'warn', icon: e.cat.icon, title: `חריגה ב${e.cat.name}: ${nis(e.spent - e.budget)}`,
+      text: over.length > 1 ? `ועוד ${over.length - 1} מעטפות בחריגה. כדאי לעצור הוצאות כאלה עד סוף החודש.` : 'כדאי לעצור הוצאות כאלה עד סוף החודש.',
+      act: 'cat', cat: e.cat.id, btn: 'לראות לאן הלך' });
+  }
+  // 3. משימות באיחור
+  const late = s.tasks.filter((t) => !t.deleted && !t.done && t.due && t.due < today);
+  if (late.length) out.push({ pri: 80, level: 'bad', icon: '⏰', title: late.length === 1 ? 'משימה אחת באיחור' : `${late.length} משימות באיחור`,
+    text: late[0].title, act: 'tasks', btn: 'למשימות' });
+  // 4. תקציב לא מציאותי
+  const avg = actualAverages(s, 4);
+  if (avg) {
+    const budget = variableBudget(s);
+    if (avg.variable > budget * 1.2) out.push({ pri: 60, level: 'warn', icon: '📊',
+      title: `בפועל מוציאים ${nis(avg.variable)} על משתנות`,
+      text: `התקציב הוא ${nis(budget)}. או שמקצצים, או שמעדכנים את התקציב כדי שהתחזית תהיה אמיתית.`,
+      act: 'budget', btn: 'לעדכן תקציב' });
+  }
+  // 5. נתונים ישנים / לא מסווגים
+  const stale = daysUntil(s.accounts.checking.asOf);
+  if (stale < -14) out.push({ pri: 50, level: 'warn', icon: '⇪', title: 'הנתונים לא עדכניים', text: `הייבוא האחרון עד ${s.accounts.checking.asOf.split('-').reverse().join('/')}. 10 דקות של ייבוא מעדכנות הכול.`, act: 'import', btn: 'לייבא' });
+  const unc = liveTx(s).filter((t) => t.cat === 'uncat');
+  if (unc.length) out.push({ pri: 30, level: 'info', icon: '❔', title: `${unc.length} תנועות לסווג`, text: 'סיווג אחד יוצר כלל לפעם הבאה.', act: 'uncat', btn: 'לסווג' });
+  // 6. מנוי חדש / חיוב כפול
+  for (const a of detectAnomalies(s)) out.push({ pri: 55, level: 'warn', icon: a.icon, title: a.text, text: 'כדאי לבדוק שזה מוכר לכם.', act: 'tx', id: a.id, btn: 'לבדוק' });
+  // 7. משימה קרובה (השבוע)
+  const soon = s.tasks.filter((t) => !t.deleted && !t.done && t.due && t.due >= today && daysUntil(t.due) <= 7).sort((a, b) => (a.due < b.due ? -1 : 1));
+  if (soon.length) out.push({ pri: 40, level: 'info', icon: '📌', title: 'השבוע', text: soon[0].title, act: 'tasks', btn: 'למשימות' });
+  // 8. הכול טוב
+  if (!out.length) out.push({ pri: 1, level: 'ok', icon: '✓', title: 'הכול בשליטה', text: `הכרית מכסה ${coverMonths(s).toFixed(1)} חודשים. ממשיכים ככה.`, act: 'future', btn: 'לתחזית' });
+  return out.sort((a, b) => b.pri - a.pri);
 }
 
 /** "אפשר להרשות?" – השפעה על המעטפה, על הכרית ועל הרצפה. */
@@ -254,7 +310,7 @@ export function topDecision(s) {
   if (rAlone) options.push(opt(`מילואים: ~${nis(rAlone)} בחודש בממוצע`, { reserves: (s.scenario.reserves || 0) + rAlone }));
   const combo = { carExtra: 0, excellence: 0 };
   if (s.scenario.noamMode !== 'job') Object.assign(combo, { noamMode: 'job', noamStart: addMonths(thisMonth(), 1), noamAmount: s.scenario.noamAmount || 370000 });
-  options.push(opt(`שילוב: ${s.scenario.noamMode !== 'job' ? `${partner(s)} עובד/ת מ${monthName(addMonths(thisMonth(), 1))} (${nis(s.scenario.noamAmount || 370000)} נטו) + ` : ''}הפקדה לתיק 0 + רכב רק ממילואים`, combo));
+  options.push(opt(`${s.scenario.noamMode !== 'job' ? `משכורת של ${partner(s)} (${nis(s.scenario.noamAmount || 370000)}) + ` : ''}עצירת ההפקדה לתיק + רכב רק ממילואים`, combo));
   const rCombo = reservesFor(combo);
   if (rCombo && forecast(s, combo).floorBreak) options.push(opt(`השילוב + מילואים ~${nis(rCombo)} בחודש`, { ...combo, reserves: (s.scenario.reserves || 0) + rCombo }));
   options.push(opt('רק לשים את הרכב בצד', { carExtra: 0 }));

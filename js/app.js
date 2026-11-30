@@ -64,57 +64,93 @@ function home(s) {
     $('#welcomeGo').onclick = openSettings;
     return;
   }
+  // מסך הבית: מספר אחד גדול, שתי משבצות, צעד אחד הבא. כל השאר – בלחיצה.
   const tp = calc.todayPicture(s);
-  const dec = calc.topDecision(s);
-  const al = calc.alerts(s);
-  const lightTxt = { ok: 'הכול בשליטה', warn: 'צריך תשומת לב', bad: 'דורש פעולה' }[tp.light];
+  const tips = calc.advice(s);
+  const next = tips[0];
   const chk = s.accounts.checking;
-  const fcTxt = tp.fc.floorBreak ? `נשברת ב${monthName(tp.fc.floorBreak.ym)}` : 'מחזיקה עד יולי 27';
-  const week = s.tasks.filter((t) => !t.deleted && !t.done).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1).slice(0, 3);
+  const pct = tp.env.budget ? Math.min(100, Math.max(0, Math.round((tp.env.spent / tp.env.budget) * 100))) : 0;
+  const ringColor = tp.env.left < 0 ? 'var(--bad)' : pct > 85 ? 'var(--warn)' : 'var(--ok)';
+  const hour = new Date().getHours();
+  const hello = hour < 12 ? 'בוקר טוב' : hour < 18 ? 'צהריים טובים' : 'ערב טוב';
+  const lightTxt = { ok: 'הכול בשליטה', warn: 'צריך תשומת לב', bad: 'דורש פעולה' }[tp.light];
+  const cushionTxt = tp.fc.floorBreak ? `עד ${monthName(tp.fc.floorBreak.ym, true)}` : 'מחזיקה ✓';
 
   view.innerHTML = `
-    <section class="card hero">
-      <div class="row" style="position:relative;z-index:1">
-        <span class="light ${tp.light}"><i></i>${lightTxt}</span>
-        <span class="muted small">${monthName(tp.ym)}</span>
+    <div class="row" style="margin:2px 4px 12px">
+      <div style="font-size:20px;font-weight:700">${hello}, ${esc(config.me || '')}</div>
+      <span class="light ${tp.light}"><i></i>${lightTxt}</span>
+    </div>
+
+    <section class="card hero" data-act="money" role="button" style="cursor:pointer">
+      <div class="row" style="position:relative;z-index:1;align-items:center">
+        <div>
+          <div class="hero-label">נשאר להוציא ב${monthName(tp.ym).split(' ')[0]}</div>
+          <div class="hero-big ${tp.env.left < 0 ? 'neg' : ''}">${money(tp.env.left)}</div>
+          <div class="hero-sub">${tp.env.left <= 0 ? 'המעטפות נגמרו לחודש הזה' : tp.daysLeft === 1 ? 'היום האחרון בחודש' : `${money(tp.perDay)} ליום · עוד ${tp.daysLeft} ימים`}</div>
+        </div>
+        <div class="ring" style="--p:${pct};--c:${ringColor};width:78px;height:78px"><div style="width:62px;height:62px;font-size:15px;line-height:1.1;text-align:center">${pct}%<div class="src" style="font-weight:400">נוצל</div></div></div>
       </div>
-      <div style="position:relative;z-index:1;margin-top:14px">
-        <div class="hero-label">נשאר להוציא החודש (משתנות)</div>
-        <div class="hero-big ${tp.env.left < 0 ? 'neg' : ''}">${money(tp.env.left)}</div>
-        <div class="hero-sub">${tp.env.left > 0 ? `${money(tp.perDay)} ליום · עוד ${tp.daysLeft} ימים` : 'המעטפות נגמרו לחודש הזה'} · מתוך ${money(tp.env.budget)}</div>
-        ${tp.hasTx ? '' : `<div class="src" style="margin-top:6px">עוד לא יובאו תנועות לחודש הזה – <button class="link" data-act="import">לייבא עכשיו</button></div>`}
-      </div>
-      <div class="hero-split">
-        <button class="kpi" data-act="balances"><div class="k">עו"ש · ${fmtDate(chk.asOf)}</div><div class="v ${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance, { cents: true })}</div></button>
-        <button class="kpi" data-act="future"><div class="k">הכרית מול הרצפה</div><div class="v ${tp.fc.floorBreak ? 'warn-t' : 'ok-t'}" style="font-size:16px">${fcTxt}</div></button>
-      </div>
-      <div class="src" style="margin-top:10px;position:relative;z-index:1">${esc(tp.reason)}</div>
     </section>
 
-    <section class="card decision">
-      <div class="muted small">ההחלטה של החודש</div>
-      <div class="q">${dec.q}</div>
-      <div class="opts">${dec.options.map((o, i) => `
-        <button class="opt ${o.rec ? 'rec' : ''}" data-opt="${i}"><b>${o.rec ? '★ ' : ''}${esc(o.t)}</b><span class="muted small">${esc(o.d)}${o.ok === false ? ' · עדיין מתחת לרצפה' : o.ok ? ' · מעל הרצפה ✓' : ''}</span></button>`).join('')}
+    <div class="grid2" style="margin-bottom:14px">
+      <button class="kpi card" style="margin:0" data-act="balances"><div class="k">עו"ש</div><div class="v ${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</div><div class="src">${fmtDate(chk.asOf)}</div></button>
+      <button class="kpi card" style="margin:0" data-act="future"><div class="k">כרית החירום</div><div class="v ${tp.fc.floorBreak ? 'warn-t' : 'ok-t'}">${cushionTxt}</div><div class="src">מול רצפה ${money(s.settings.floor)}</div></button>
+    </div>
+
+    <section class="card decision" style="padding:18px">
+      <div class="muted small">הצעד הבא</div>
+      <div class="row" style="align-items:flex-start;gap:12px;margin-top:6px">
+        <span style="font-size:26px;line-height:1">${next.icon}</span>
+        <div style="flex:1"><div style="font-weight:700;font-size:17px;line-height:1.35">${esc(next.title)}</div>
+        <div class="muted" style="font-size:14px;margin-top:4px;line-height:1.5">${esc(next.text)}</div></div>
       </div>
-      <div class="src" style="margin-top:8px">כל אפשרות חושבה בתחזית. לחיצה מציגה את הפירוט; שום דבר לא משתנה בלי אישור.</div>
+      <button class="btn block" data-tip="0" style="margin-top:14px">${esc(next.btn)}</button>
     </section>
 
-    ${al.length ? `<div class="section-title">לשים לב</div>${al.map((a, i) => `<div class="alert ${a.level}" data-alert="${i}" role="button"><span class="ai">${a.icon}</span><span>${esc(a.text)}</span></div>`).join('')}` : ''}
-
-    <div class="section-title">הכי קרוב <button class="link" data-act="tasks">כל המשימות</button></div>
-    <section class="card">${week.map(taskRow).join('') || '<div class="empty">אין משימות פתוחות 🎉</div>'}</section>
+    ${tips.length > 1 ? `<button class="card row" id="moreTips" style="width:100%;cursor:pointer;text-align:right">
+      <span>💡 עוד ${Math.min(5, tips.length - 1)} המלצות מהיועץ</span><span class="muted">›</span></button>` : ''}
   `;
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => act(b.dataset.act)));
-  view.querySelectorAll('[data-opt]').forEach((b) => (b.onclick = () => openOption(dec.options[b.dataset.opt])));
-  view.querySelectorAll('[data-alert]').forEach((b) => (b.onclick = () => { const a = al[b.dataset.alert]; act(a.go, a); }));
-  bindTasks(view);
+  view.querySelector('[data-tip]').onclick = () => runTip(next);
+  const more = $('#moreTips');
+  if (more) more.onclick = () => openTips(tips.slice(1, 6));
+}
+
+function runTip(t) {
+  closeSheet();
+  if (t.act === 'decision') return openDecision();
+  if (t.act === 'cat') return openTxList({ cat: t.cat, month: thisMonth() });
+  if (t.act === 'budget') return openBudget();
+  return act(t.act, t);
+}
+
+function openTips(list) {
+  openSheet(`<h3>המלצות היועץ</h3><p class="src" style="margin-top:-6px">מחושב מהנתונים העדכניים, לפי סדר חשיבות.</p>
+    ${list.map((t, i) => `<div class="alert ${t.level === 'info' ? '' : t.level}" style="align-items:flex-start">
+      <span class="ai">${t.icon}</span><div style="flex:1"><b>${esc(t.title)}</b><div class="muted small" style="margin-top:2px">${esc(t.text)}</div>
+      <button class="link" data-t="${i}" style="margin-top:6px">${esc(t.btn)} ›</button></div></div>`).join('')}`, (root) => {
+    root.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => runTip(list[b.dataset.t])));
+  });
+}
+
+function openDecision() {
+  const s = getState();
+  const dec = calc.topDecision(s);
+  openSheet(`<h3>מה עושים?</h3><p class="muted" style="margin-top:-4px">${esc(dec.q)}</p>
+    <div class="opts">${dec.options.map((o, i) => `
+      <button class="opt ${o.rec ? 'rec' : ''}" data-opt="${i}"><b>${o.rec ? '★ מומלץ: ' : ''}${esc(o.t)}</b>
+      <span class="muted small">${o.ok ? 'הכרית נשארת מעל הרצפה ✓' : 'עדיין יורדים מתחת לרצפה'}</span></button>`).join('')}</div>
+    <p class="src">לחיצה מראה גרף. שום דבר לא משתנה בלי אישור.</p>`, (root) => {
+    root.querySelectorAll('[data-opt]').forEach((b) => (b.onclick = () => openOption(dec.options[b.dataset.opt])));
+  });
 }
 
 function act(what, extra) {
   if (what === 'import') return openImport();
   if (what === 'balances') return openBalances();
   if (what === 'uncat') return openUncat();
+  if (what === 'decision') return openDecision();
   if (what === 'tx') return openTxList({ id: extra?.id });
   if (['home', 'money', 'tasks', 'future', 'advisor'].includes(what)) return go(what);
 }
