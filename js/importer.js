@@ -17,6 +17,7 @@ const H = {
   card: ['4 ספרות אחרונות של כרטיס האשראי', 'ספרות אחרונות', 'כרטיס'],
   type: ['סוג עסקה', 'סוג'],
   extra: ['מידע נוסף'],
+  note: ['הערה'],
 };
 
 /** "העברה אל: שם ••12 הערה" → "שם · הערה" (בלי מספרי חשבון) */
@@ -147,7 +148,7 @@ export async function prepareImport(state, files) {
         }
         if (amount == null || amount === 0) continue;
         // בעו"ש לאומי השם האמיתי (למי הועבר הכסף / איזה נייר ערך) נמצא בעמודת "מידע נוסף"
-        const extra = map.extra !== undefined && src === 'leumi' && /העברה|הע\.|קני|מכיר|זיכוי/.test(rawDesc) ? cleanExtra(r[map.extra]) : '';
+        const extra = map.extra !== undefined && src === 'leumi' && /העברה|הע\.|קני|מכיר|זיכוי|ביט/.test(rawDesc) && !GENERIC_DEBIT.test(rawDesc) ? cleanExtra(r[map.extra]) : '';
         const desc = maskDigits(extra ? `${rawDesc} · ${extra}` : rawDesc);
         const type = map.type !== undefined ? String(r[map.type] || '') : '';
         let card = '';
@@ -166,7 +167,9 @@ export async function prepareImport(state, files) {
           id, date, chargeDate, amount, desc, source: src, card, balance,
           debit: src === 'max' && (debitSheet || /דביט|מיידי/.test(type)),
           installment: /תשלומים/.test(type) ? type : '',
-          cat: src === 'leumi' && CARD_BILL.test(rawDesc) && !/סטוק/.test(rawDesc) ? 'card_bill' : classify(state, desc, { maxCat, source: src, amount }),
+          pending: (src === 'leumi' && map.note !== undefined && /תנועות היום/.test(String(r[map.note] || ''))) || undefined,
+          // "לאומי דביט" בלי שם עסק – לא מנחשים קטגוריה; הפירוט יגיע מקובץ מקס
+          cat: src === 'leumi' && CARD_BILL.test(rawDesc) && !/סטוק/.test(rawDesc) ? 'card_bill' : src === 'leumi' && /^(לאומי )?דביט/.test(rawDesc) && amount < 0 ? 'uncat' : classify(state, desc, { maxCat, source: src, amount }),
           order: i, sheet: sh.name, file: file.name,
         });
         fileRows++;
@@ -178,7 +181,25 @@ export async function prepareImport(state, files) {
 
   // כפילויות מול מה שכבר שמור
   const existing = new Map(state.transactions.map((t) => [t.id, t]));
-  const fresh = rows.filter((r) => !existing.has(r.id));
+  let fresh = rows.filter((r) => !existing.has(r.id));
+  // "תנועות היום" בלאומי מקבלות לפעמים אסמכתה אחרת למחרת – אז משווים גם לפי תאריך+סכום+תיאור,
+  // וסופרים: אם בקובץ יש N כאלה וכבר שמורות M, רק N−M הן חדשות.
+  const softKey = (t) => `${t.source}|${t.date}|${t.amount}|${t.desc.split(' · ')[0].slice(0, 14)}`;
+  const savedCount = {};
+  for (const t of state.transactions) if (!t.deleted && t.source !== 'manual') savedCount[softKey(t)] = (savedCount[softKey(t)] || 0) + 1;
+  const inFileExact = {};
+  for (const r of rows) if (existing.has(r.id)) inFileExact[softKey(r)] = (inFileExact[softKey(r)] || 0) + 1;
+  const left = {};
+  for (const k of Object.keys(savedCount)) left[k] = savedCount[k] - (inFileExact[k] || 0);
+  fresh = fresh.filter((r) => { const k = softKey(r); if (left[k] > 0) { left[k]--; return false; } return true; });
+  // "תנועת היום" שנשמרה בייבוא קודם חוזרת בקובץ החדש בתאריך הסופי (עד 5 ימים אחרי) – מחליפים אותה, לא מכפילים
+  const supersede = [];
+  const pend = state.transactions.filter((t) => t.pending && !t.deleted && t.source === 'leumi');
+  for (const r of fresh.filter((x) => x.source === 'leumi')) {
+    const gap = (t) => (new Date(r.date) - new Date(t.date)) / 86400000;
+    const old = pend.find((t) => !supersede.includes(t.id) && t.amount === r.amount && t.desc.split(' · ')[0] === r.desc.split(' · ')[0] && gap(t) >= 0 && gap(t) <= 5);
+    if (old) { supersede.push(old.id); r.cat = old.cat; if (old.excluded) { r.excluded = true; r.excludedWhy = old.excludedWhy; } }
+  }
   const dup = rows.length - fresh.length;
 
   // דביט: עסקה שמופיעה גם בעו"ש וגם במקס נספרת פעם אחת (מסירים מצד מקס)
@@ -211,7 +232,7 @@ export async function prepareImport(state, files) {
     latestBalance = { amount: pick.balance, date: day };
   }
   const uncat = fresh.filter((r) => r.cat === 'uncat' && !r.excluded);
-  return { rows, fresh, dup, report, checks, debitMatched, debitUnmatched, latestBalance, cardLabels, uncat, excludeExisting };
+  return { rows, fresh, dup, report, checks, debitMatched, debitUnmatched, latestBalance, cardLabels, uncat, excludeExisting, supersede };
 }
 
 /** בדיקות אמינות: רציפות יתרות בעו"ש, וחיובי כרטיס מול פירוט מקס. */

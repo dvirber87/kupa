@@ -183,7 +183,7 @@ export function detectAnomalies(s) {
   const recent = tx.filter((t) => t.date >= addMonths(cur, -2) + '-01');
   // כפול: אותו בית עסק, אותו סכום, תוך יומיים
   // תשלומים, הוראות קבע וקבועות יורדים באותו סכום שוב ושוב – זה לא כפל
-  const byKey = groupBy(recent.filter((t) => !t.installment && !['fixed', 'dimona'].includes(groupOf(s, t))), (t) => `${t.desc.slice(0, 14)}|${t.amount}|${t.card || ''}`);
+  const byKey = groupBy(recent.filter((t) => !t.installment && !/^(לאומי )?דביט/.test(t.desc) && !['fixed', 'dimona'].includes(groupOf(s, t))), (t) => `${t.desc.slice(0, 14)}|${t.amount}|${t.card || ''}`);
   for (const list of Object.values(byKey)) {
     if (list.length < 2) continue;
     list.sort((a, b) => (a.date < b.date ? -1 : 1));
