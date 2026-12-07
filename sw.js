@@ -1,8 +1,8 @@
 // Service worker: האפליקציה נפתחת גם בלי אינטרנט. הנתונים נשמרים בטלפון ומסתנכרנים כשיש רשת.
-const CACHE = 'kupa-v3';
+const CACHE = 'kupa-v4';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/util.js', 'js/seed.js', 'js/store.js', 'js/calc.js',
+  'js/app.js', 'js/util.js', 'js/seed.js', 'js/store.js', 'js/calc.js', 'js/agenda.js',
   'js/importer.js', 'js/xlsx.js', 'js/advisor.js', 'js/charts.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'
 ];
