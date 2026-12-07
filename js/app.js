@@ -18,9 +18,11 @@ let agWho = '';
 let sandbox = null; // תרחיש "מה אם" שלא נשמר
 
 /* ---------------- shell ---------------- */
-function applyTheme() { document.documentElement.dataset.theme = config.theme; $('meta[name=theme-color]').content = config.theme === 'light' ? '#f4f1ea' : '#0b1020'; }
+// ברירת המחדל: בהיר ורגוע. מי שבחר בעצמו מצב כהה – נשאר בכהה.
+if (!config.themePicked) { config.theme = 'light'; saveConfig(); }
+function applyTheme() { document.documentElement.dataset.theme = config.theme; $('meta[name=theme-color]').content = config.theme === 'light' ? '#f6f4ef' : '#0b1020'; }
 applyTheme();
-$('#themeBtn').onclick = () => { config.theme = config.theme === 'light' ? 'dark' : 'light'; saveConfig(); applyTheme(); };
+$('#themeBtn').onclick = () => { config.theme = config.theme === 'light' ? 'dark' : 'light'; config.themePicked = true; saveConfig(); applyTheme(); };
 $('#settingsBtn').onclick = openSettings;
 $('#fab').onclick = () => (tab === 'agenda' ? (agMode === 'tasks' ? openTask(null) : openEvent(null)) : openQuickAdd());
 document.querySelectorAll('.tabbar button').forEach((b) => (b.onclick = () => go(b.dataset.tab)));
@@ -78,61 +80,69 @@ function home(s) {
     $('#joinText').oninput = (e) => { if (/#(join|j)=/.test(e.target.value)) joinFrom(e.target.value); };
     return;
   }
-  // מסך הבית: מספר אחד גדול, שתי משבצות, צעד אחד הבא. כל השאר – בלחיצה.
+  // מסך הבית: קודם מה טוב ומה אפשר היום, אחר כך הצנצנות, מיקוד אחד לשבוע וצעד אחד. בלי אזעקות.
   const tp = calc.todayPicture(s);
+  const pace = calc.monthPace(s);
+  const streak = calc.streakDays(s);
+  const focus = calc.weeklyFocus(s);
+  const jars = calc.jars(s);
   const tips = calc.advice(s);
   const next = tips[0];
   const chk = s.accounts.checking;
-  const pct = tp.env.budget ? Math.min(100, Math.max(0, Math.round((tp.env.spent / tp.env.budget) * 100))) : 0;
-  const ringColor = tp.env.left < 0 ? 'var(--bad)' : pct > 85 ? 'var(--warn)' : 'var(--ok)';
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'בוקר טוב' : hour < 18 ? 'צהריים טובים' : 'ערב טוב';
-  const lightTxt = { ok: 'הכול בשליטה', warn: 'צריך תשומת לב', bad: 'דורש פעולה' }[tp.light];
-  const cushionTxt = tp.fc.floorBreak ? `בסדר עד ${monthName(tp.fc.floorBreak.ym, true)}` : 'בסדר ✓';
+  const spentPct = pace.env.budget ? Math.min(100, Math.round((pace.env.spent / pace.env.budget) * 100)) : 0;
+  const dayPct = Math.round((pace.day / pace.dim) * 100);
+  const paceTxt = { good: 'בקצב טוב החודש', close: 'קצת מעל הקצב – כדאי להאט מעט', fast: 'מהר מהקצב – כדאי לעצור קניות לא הכרחיות', over: 'התקציב השוטף לחודש נגמר' }[pace.status];
+  const tone = pace.status === 'good' ? 'ok' : pace.status === 'close' ? 'mid' : 'low';
+  const others = Math.min(4, tips.length - 1);
 
   view.innerHTML = `
-    <div class="row" style="margin:2px 4px 12px">
-      <div style="font-size:20px;font-weight:700">${hello}, ${esc(config.me || '')}</div>
-      <span class="light ${tp.light}"><i></i>${lightTxt}</span>
-    </div>
+    <div class="hello"><div>${hello}${config.me ? `, ${esc(config.me)}` : ''}</div><span>${fmtDate(todayISO())}</span></div>
 
-    <section class="card hero" data-act="money" role="button" style="cursor:pointer">
-      <div class="row" style="position:relative;z-index:1;align-items:center">
-        <div>
-          <div class="hero-label">נשאר להוציא ב${monthName(tp.ym).split(' ')[0]}</div>
-          <div class="hero-big ${tp.env.left < 0 ? 'neg' : ''}">${money(tp.env.left)}</div>
-          <div class="hero-sub">${tp.env.left <= 0 ? 'התקציב לחודש הזה נגמר' : tp.daysLeft === 1 ? 'היום האחרון בחודש' : `${money(tp.perDay)} ליום · עוד ${tp.daysLeft} ימים`}</div>
-        </div>
-        <div class="ring" style="--p:${pct};--c:${ringColor};width:78px;height:78px"><div style="width:62px;height:62px;font-size:15px;line-height:1.1;text-align:center">${pct}%<div class="src" style="font-weight:400">נוצל</div></div></div>
-      </div>
+    <section class="card today tone-${tone}" data-act="money" role="button">
+      <div class="today-k">${pace.env.left > 0 && tp.daysLeft > 1 ? 'אפשר להוציא היום' : 'נשאר לשוטף החודש'}</div>
+      <div class="today-v">${money(pace.env.left > 0 && tp.daysLeft > 1 ? tp.perDay : pace.env.left)}</div>
+      <div class="pace-bar" aria-hidden="true"><span style="width:${spentPct}%"></span><i style="right:${dayPct}%"></i></div>
+      <div class="today-s"><span>${esc(paceTxt)}</span><span>${pace.env.left > 0 ? `נשאר ${nis(pace.env.left)} · ${tp.daysLeft} ימים` : ''}</span></div>
+      ${streak >= 2 ? `<div class="streak">${streak} ימים ברצף בתוך הקצב</div>` : ''}
     </section>
 
-    <div class="grid2" style="margin-bottom:14px">
-      <button class="kpi card" style="margin:0" data-act="balances"><div class="k">עו"ש</div><div class="v ${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</div><div class="src">${fmtDate(chk.asOf)}</div></button>
-      <button class="kpi card" style="margin:0" data-act="future"><div class="k">חיסכון לחירום</div><div class="v ${tp.fc.floorBreak ? 'warn-t' : 'ok-t'}">${cushionTxt}</div><div class="src">${tp.fc.floorBreak ? 'יורד מתחת ל-' + nis(s.settings.floor) : 'נשאר מעל ' + nis(s.settings.floor)}</div></button>
-    </div>
+    <div class="sec-h"><span>הצנצנות שלנו</span><button class="link" data-act="future">הכול ›</button></div>
+    <section class="jars">
+      ${jars.map((j) => `<button class="jar-c" data-jar="${j.id}">
+        <div class="jar" aria-hidden="true"><span style="height:${Math.max(4, Math.round(j.pct * 100))}%"></span></div>
+        <b>${esc(j.name)}</b><small>${Math.round(j.pct * 100)}%</small><small class="muted">${esc(j.sub)}</small></button>`).join('')}
+    </section>
+
+    ${focus ? `<section class="card focus" data-cat="${focus.cat.id}" role="button">
+      <div class="row"><span class="muted small">המיקוד השבוע</span><span class="muted small">${focus.left >= 0 ? `נשאר ${nis(focus.left)}` : `עברנו ב-${nis(-focus.left)}`}</span></div>
+      <div class="focus-t">עד ${nis(focus.limit)} על ${esc(focus.cat.name)}</div>
+      <div class="bar ${focus.left < 0 ? 'warn' : 'ok'}"><span style="width:${Math.min(100, Math.round((focus.weekSpent / (focus.limit || 1)) * 100))}%"></span></div>
+    </section>` : ''}
 
     ${agendaBrief(s)}
 
-    <section class="card decision" style="padding:18px">
-      <div class="muted small">הצעד הבא</div>
-      <div class="row" style="align-items:flex-start;gap:12px;margin-top:6px">
-        <span style="font-size:26px;line-height:1">${next.icon}</span>
-        <div style="flex:1"><div style="font-weight:700;font-size:17px;line-height:1.35">${esc(next.title)}</div>
-        <div class="muted" style="font-size:14px;margin-top:4px;line-height:1.5">${esc(next.text)}</div></div>
-      </div>
-      <button class="btn block" data-tip="0" style="margin-top:14px">${esc(next.btn)}</button>
+    <section class="card step">
+      <div class="muted small">צעד אחד השבוע</div>
+      <div class="step-t">${esc(next.title)}</div>
+      <div class="muted step-s">${esc(next.text)}</div>
+      <button class="btn block" data-tip="0">${esc(next.btn)}</button>
     </section>
 
-    ${tips.length > 1 ? `<button class="card row" id="moreTips" style="width:100%;cursor:pointer;text-align:right">
-      <span>💡 עוד ${Math.min(5, tips.length - 1)} המלצות מהיועץ</span><span class="muted">›</span></button>` : ''}
+    <div class="quiet-row">
+      <button class="card quiet" data-act="balances"><span class="muted small">עו"ש · ${fmtDate(chk.asOf)}</span><b class="${chk.balance < 0 ? 'mid-t' : ''}">${money(chk.balance)}</b></button>
+      ${others > 0 ? `<button class="card quiet" id="moreTips"><span class="muted small">עוד לבדוק</span><b>${others} דברים ›</b></button>` : ''}
+    </div>
   `;
-  view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => act(b.dataset.act)));
+  view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); act(b.dataset.act); }));
+  view.querySelectorAll('[data-jar]').forEach((b) => (b.onclick = () => (b.dataset.jar === 'cushion' ? go('future') : openGoal(b.dataset.jar))));
+  const fc = view.querySelector('.focus'); if (fc) fc.onclick = () => openTxList({ cat: fc.dataset.cat, month: thisMonth() });
   $('#agBrief').onclick = () => { agMode = 'day'; agDate = todayISO(); go('agenda'); };
   refreshGoogle();
   view.querySelector('[data-tip]').onclick = () => runTip(next);
   const more = $('#moreTips');
-  if (more) more.onclick = () => openTips(tips.slice(1, 6));
+  if (more) more.onclick = () => openTips(tips.slice(1, 5));
 }
 
 /** כרטיס "היום בלוז" במסך הבית: מה עוד מחכה היום, של שנינו. */
@@ -575,7 +585,7 @@ function openEvent(id, occ) {
     <div id="ub" ${e.repeat ? '' : 'hidden'}><label class="f">חוזר עד (לא חובה)</label><input class="in" id="eu" type="date" value="${e.until || ''}"></div>
     <label class="f">איפה</label><input class="in" id="ep" value="${esc(e.place || '')}">
     <label class="f">הערה</label><textarea class="in" id="en" rows="2">${esc(e.note || '')}</textarea>
-    ${!id && canG ? '<label class="f"><input type="checkbox" id="eg" checked> להוסיף גם ליומן Google (מופיע בווידג'ט ובהתראות)</label>' : ''}
+    ${!id && canG ? '<label class="f"><input type="checkbox" id="eg" checked> להוסיף גם ליומן Google (מופיע בווידג׳ט ובהתראות)</label>' : ''}
     ${e.gid ? '<p class="src">✓ נמצא גם ביומן Google. שינוי כאן לא משנה שם – לעדכן גם ביומן.</p>' : ''}
     <div class="row" style="gap:8px;margin-top:14px"><button class="btn block" id="esv">שמירה</button>${id ? '<button class="btn danger" id="edl">מחיקה</button>' : ''}</div>
     ${id && e.repeat && occ ? `<button class="btn ghost block" id="eskip" style="margin-top:8px">לבטל רק את ${fmtDate(occ)}</button>` : ''}

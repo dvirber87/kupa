@@ -35,8 +35,10 @@ export function envelopes(s, ym = thisMonth()) {
     return { cat: c, budget: c.budget, spent, left, pct: c.budget ? spent / c.budget : (spent ? 1 : 0) };
   });
   const budget = sum(list, (e) => e.budget);
-  const spent = sum(list, (e) => e.spent);
-  return { list, budget, spent, left: budget - spent, ym };
+  // קניות שעוד לא שויכו (למשל "לאומי דביט" שממתין לקובץ מקס) נספרות בסך ההוצאה, כדי שהקצב לא ייראה טוב מדי
+  const unassigned = ms.byCat.uncat || 0;
+  const spent = sum(list, (e) => e.spent) + unassigned;
+  return { list, budget, spent, unassigned, left: budget - spent, ym };
 }
 
 /** קבועות החודש: מה צפוי ומה כבר ירד. */
@@ -160,6 +162,67 @@ export function todayPicture(s) {
   return { ym, env, daysLeft, perDay, fc, light, reason, hasTx };
 }
 
+/* ---------------- מסך הבית: קצב, רצף, מיקוד שבועי, צנצנות ---------------- */
+
+const variableSpentUntil = (s, ym, lastDay) => {
+  const cm = cats(s);
+  return sum(liveTx(s).filter((t) => monthKey(t.date) === ym && t.date.slice(8) <= lastDay && ['variable', 'uncat'].includes(cm[t.cat]?.group)), (t) => -t.amount);
+};
+
+/** קצב החודש: האם ההוצאה עד היום בתוך מה שמתוכנן עד היום. */
+export function monthPace(s) {
+  const ym = thisMonth();
+  const env = envelopes(s, ym);
+  const dim = daysInMonth(ym);
+  const day = Number(todayISO().slice(8));
+  const planned = Math.round((env.budget * day) / dim);
+  const ratio = planned ? env.spent / planned : 0;
+  const status = env.left <= 0 ? 'over' : ratio <= 1 ? 'good' : ratio <= 1.15 ? 'close' : 'fast';
+  return { env, planned, ratio, status, day, dim };
+}
+
+/** כמה ימים ברצף (עד אתמול) ההוצאה המצטברת החודש הייתה בתוך הקצב המתוכנן. */
+export function streakDays(s) {
+  const ym = thisMonth();
+  const budget = variableBudget(s);
+  const dim = daysInMonth(ym);
+  const today = Number(todayISO().slice(8));
+  let n = 0;
+  for (let d = today - 1; d >= 1; d--) {
+    const dd = String(d).padStart(2, '0');
+    if (variableSpentUntil(s, ym, dd) <= (budget * d) / dim) n++; else break;
+  }
+  return n;
+}
+
+/** מיקוד לשבוע: הנושא שהכי חורג מהקצב החודש, עם תקרה שבועית פשוטה. */
+export function weeklyFocus(s) {
+  const ym = thisMonth();
+  const dim = daysInMonth(ym);
+  const day = Number(todayISO().slice(8));
+  const env = envelopes(s, ym);
+  const over = env.list.filter((e) => e.budget > 0).map((e) => ({ ...e, gap: e.spent - (e.budget * day) / dim })).filter((e) => e.gap > 2000).sort((a, b) => b.gap - a.gap)[0];
+  if (!over) return null;
+  const now = new Date(todayISO() + 'T00:00:00');
+  const sunday = new Date(now); sunday.setDate(now.getDate() - now.getDay());
+  const from = `${sunday.getFullYear()}-${String(sunday.getMonth() + 1).padStart(2, '0')}-${String(sunday.getDate()).padStart(2, '0')}`;
+  const weekSpent = sum(liveTx(s).filter((t) => t.cat === over.cat.id && t.date >= from && t.date <= todayISO()), (t) => -t.amount);
+  const limit = Math.round(((over.budget * 7) / dim) / 1000) * 1000 || Math.round((over.budget * 7) / dim);
+  return { cat: over.cat, limit, weekSpent, left: limit - weekSpent };
+}
+
+/** הצנצנות: חיסכון לחירום (יעד = 6 חודשי הוצאה הכרחית) ומטרות עם סכום יעד. */
+export function jars(s) {
+  const out = [];
+  const target = (s.settings.essential || 0) * 6;
+  const cushion = s.accounts.cushion.balance;
+  out.push({ id: 'cushion', name: 'חירום', amount: cushion, target, pct: target ? Math.min(1, cushion / target) : 0, sub: `${coverMonths(s).toFixed(1)} חודשים` });
+  for (const g of s.goals.filter((x) => !x.deleted && x.target > 0).sort((a, b) => a.priority - b.priority).slice(0, 2)) {
+    out.push({ id: g.id, name: g.name.replace(/ לפני הלידה| ללידה/, '').replace('הכנה', 'לידה'), amount: g.saved, target: g.target, pct: Math.min(1, g.saved / g.target), sub: `${nis(g.saved)} מתוך ${nis(g.target)}` });
+  }
+  return out;
+}
+
 export function alerts(s) {
   const out = [];
   const today = todayISO();
@@ -224,7 +287,7 @@ export function advice(s) {
     const dec = topDecision(s);
     const best = dec.options.find((o) => o.rec);
     out.push({ pri: tp.fc.zeroBreak ? 100 : 90, level: tp.fc.zeroBreak ? 'bad' : 'warn', icon: '⚠️',
-      title: `מ${monthName(tp.fc.floorBreak.ym).split(' ')[0]} יישאר בחיסכון לחירום פחות מ-${nis(s.settings.floor)}`,
+      title: `לחזק את צנצנת החירום לפני ${monthName(tp.fc.floorBreak.ym).split(' ')[0]}`,
       text: best ? `מה הכי עוזר: ${best.t}.` : 'צריך עוד הכנסה או להוציא פחות.',
       act: 'decision', btn: 'לראות אפשרויות' });
   }
