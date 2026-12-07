@@ -71,6 +71,6 @@ export function makeSeedState() {
       nonRecurring: 0, carExtra: 0, carMonth: '2027-02', carInsurance: 0, birthPrep: 0, babyMonthly: 0, updatedAt: OLD,
     },
     categories: GENERIC_CATEGORIES,
-    rules: [], goals: [], tasks: [], transactions: [], imports: [], chat: [],
+    rules: [], goals: [], tasks: [], events: [], transactions: [], imports: [], chat: [],
   };
 }

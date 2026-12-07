@@ -3,7 +3,7 @@ import { makeSeedState } from './seed.js';
 
 const KEY = 'kupa.state.v1';
 const CFG = 'kupa.config.v1';
-const COLLECTIONS = ['categories', 'rules', 'goals', 'tasks', 'transactions', 'imports'];
+const COLLECTIONS = ['categories', 'rules', 'goals', 'tasks', 'events', 'transactions', 'imports'];
 const OBJECTS = ['settings', 'scenario', 'profile'];
 
 let state = null;
@@ -19,6 +19,7 @@ export function getState() {
   if (!state) {
     const raw = localStorage.getItem(KEY);
     state = raw ? JSON.parse(raw) : makeSeedState();
+    state.events ||= []; // נוסף עם הלוז – מצבים ישנים לא כוללים אותו
     if (!raw) persist();
   }
   return state;
@@ -99,6 +100,15 @@ export async function sync() {
       const remote = await call('load');
       const merged = merge(getState(), remote.state);
       const { chat, ...toSave } = merged;
+      // אין שום חדש מהטלפון הזה → רק מושכים, בלי לכתוב לגיליון (מאפשר רענון תכוף ללוז)
+      if (remote.state && JSON.stringify(toSave) === JSON.stringify(remote.state)) {
+        config.remoteVersion = remote.version; config.lastSync = now(); saveConfig();
+        const before = JSON.stringify(state);
+        state = merge(state, merged); persist();
+        if (JSON.stringify(state) !== before) listeners.forEach((fn) => fn(state)); // לא מרנדרים סתם (שלא יימחק טקסט שמקלידים)
+        setSync('ok');
+        return;
+      }
       try {
         const saved = await call('save', { state: toSave, baseVersion: remote.version });
         config.remoteVersion = saved.version;

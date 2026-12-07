@@ -4,6 +4,7 @@ import * as calc from './calc.js';
 import { prepareImport, describeCheck } from './importer.js';
 import { ask, QUICK, snapshotPrompt } from './advisor.js';
 import { cushionChart } from './charts.js';
+import * as ag from './agenda.js';
 import { nis, money, toAg, todayISO, thisMonth, monthKey, addMonths, monthName, fmtDate, daysUntil, uid, esc, sum, clamp } from './util.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -11,6 +12,9 @@ const view = $('#view');
 let tab = 'home';
 let moneyMonth = thisMonth();
 let taskFilter = 'open';
+let agMode = 'day'; // day | week | month | tasks
+let agDate = todayISO();
+let agWho = '';
 let sandbox = null; // תרחיש "מה אם" שלא נשמר
 
 /* ---------------- shell ---------------- */
@@ -18,7 +22,7 @@ function applyTheme() { document.documentElement.dataset.theme = config.theme; $
 applyTheme();
 $('#themeBtn').onclick = () => { config.theme = config.theme === 'light' ? 'dark' : 'light'; saveConfig(); applyTheme(); };
 $('#settingsBtn').onclick = openSettings;
-$('#fab').onclick = () => openQuickAdd();
+$('#fab').onclick = () => (tab === 'agenda' ? (agMode === 'tasks' ? openTask(null) : openEvent(null)) : openQuickAdd());
 document.querySelectorAll('.tabbar button').forEach((b) => (b.onclick = () => go(b.dataset.tab)));
 
 function go(t) {
@@ -50,7 +54,8 @@ function render() {
   const s = getState();
   renderSync();
   $('#fab').style.display = tab === 'advisor' ? 'none' : '';
-  ({ home, money: moneyView, tasks: tasksView, future, advisor: advisorView })[tab](s);
+  $('#fab').setAttribute('aria-label', tab === 'agenda' ? (agMode === 'tasks' ? 'משימה חדשה' : 'אירוע חדש בלוז') : 'הוספת תנועה מהירה');
+  ({ home, money: moneyView, agenda: agendaView, future, advisor: advisorView })[tab](s);
 }
 
 /* ---------------- HOME ---------------- */
@@ -107,6 +112,8 @@ function home(s) {
       <button class="kpi card" style="margin:0" data-act="future"><div class="k">חיסכון לחירום</div><div class="v ${tp.fc.floorBreak ? 'warn-t' : 'ok-t'}">${cushionTxt}</div><div class="src">${tp.fc.floorBreak ? 'יורד מתחת ל-' + nis(s.settings.floor) : 'נשאר מעל ' + nis(s.settings.floor)}</div></button>
     </div>
 
+    ${agendaBrief(s)}
+
     <section class="card decision" style="padding:18px">
       <div class="muted small">הצעד הבא</div>
       <div class="row" style="align-items:flex-start;gap:12px;margin-top:6px">
@@ -121,9 +128,23 @@ function home(s) {
       <span>💡 עוד ${Math.min(5, tips.length - 1)} המלצות מהיועץ</span><span class="muted">›</span></button>` : ''}
   `;
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => act(b.dataset.act)));
+  $('#agBrief').onclick = () => { agMode = 'day'; agDate = todayISO(); go('agenda'); };
+  refreshGoogle();
   view.querySelector('[data-tip]').onclick = () => runTip(next);
   const more = $('#moreTips');
   if (more) more.onclick = () => openTips(tips.slice(1, 6));
+}
+
+/** כרטיס "היום בלוז" במסך הבית: מה עוד מחכה היום, של שנינו. */
+function agendaBrief(s) {
+  const b = ag.todayBrief(s);
+  const names = s.settings.names;
+  const lines = b.upcoming.slice(0, 3).map((i) => `<div class="ag-brief-line ${ag.ownerCls(i.owner, names)}"><i></i><span>${i.start ? `<b>${i.start}</b> ` : ''}${esc(i.title)}</span><span class="muted small">${esc(i.owner || '')}</span></div>`).join('');
+  return `<button class="card ag-brief" id="agBrief">
+    <div class="row"><span class="muted small">היום בלוז</span><span class="muted small">${b.late ? `<span class="tag bad">${b.late} באיחור</span> ` : ''}›</span></div>
+    ${lines || '<div class="muted" style="margin-top:6px">אין עוד כלום בלוז היום</div>'}
+    ${b.upcoming.length > 3 ? `<div class="src" style="margin-top:4px">ועוד ${b.upcoming.length - 3}…</div>` : ''}
+  </button>`;
 }
 
 function runTip(t) {
@@ -161,7 +182,8 @@ function act(what, extra) {
   if (what === 'uncat') return openUncat();
   if (what === 'decision') return openDecision();
   if (what === 'tx') return openTxList({ id: extra?.id });
-  if (['home', 'money', 'tasks', 'future', 'advisor'].includes(what)) return go(what);
+  if (what === 'tasks') { agMode = 'tasks'; return go('agenda'); }
+  if (['home', 'money', 'agenda', 'future', 'advisor'].includes(what)) return go(what);
 }
 
 function openOption(o) {
@@ -443,7 +465,7 @@ function toggleTask(id) {
   });
 }
 
-function tasksView(s) {
+function tasksView(s, el = view) {
   const today = todayISO();
   let list = s.tasks.filter((t) => !t.deleted);
   if (taskFilter === 'open') list = list.filter((t) => !t.done);
@@ -458,15 +480,137 @@ function tasksView(s) {
     ['בהמשך', list.filter((t) => !t.due || daysUntil(t.due) > 31)],
   ];
   const other = s.settings.names.find((n) => n !== config.me) || 'בן/בת הזוג';
-  view.innerHTML = `
+  el.innerHTML = `
     <div class="chips" style="margin-bottom:6px">
       ${[['open', 'פתוחות'], ['me', 'שלי'], ['other', `של ${other}`], ['done', 'הושלמו']].map(([k, l]) => `<button class="chip ${taskFilter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}
     </div>
     <button class="btn block" id="newTask" style="margin:8px 0 4px">+ משימה חדשה</button>
     ${groups.filter(([, l]) => l.length).map(([title, l]) => `<div class="section-title">${title} <span class="muted small">${l.length}</span></div><section class="card">${l.map(taskRow).join('')}</section>`).join('') || '<div class="empty">אין משימות כאן</div>'}`;
-  view.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { taskFilter = b.dataset.f; render(); }));
-  $('#newTask').onclick = () => openTask(null);
-  bindTasks(view);
+  el.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { taskFilter = b.dataset.f; render(); }));
+  $('#newTask', el).onclick = () => openTask(null);
+  bindTasks(el);
+}
+
+/* ---------------- לוז ---------------- */
+function refreshGoogle(force = false) {
+  if (!(config.url && config.code)) return;
+  ag.loadGoogle(api, agDate, '', force).then((changed) => { if (changed && (tab === 'agenda' || tab === 'home')) render(); });
+}
+
+function agendaView(s) {
+  const names = s.settings.names;
+  const ready = config.url && config.code;
+  if (agMode !== 'tasks') refreshGoogle();
+  const ws = ag.weekStart(agDate);
+  const title = agMode === 'day' ? ag.dayTitle(agDate)
+    : agMode === 'week' ? `${fmtDate(ws).slice(0, 5)} – ${fmtDate(ag.addDays(ws, 6)).slice(0, 5)}`
+    : monthName(agDate.slice(0, 7));
+  const g = ag.gcalInfo;
+  const gNote = !ready ? '<p class="src ag-note">כדי לראות כאן גם את יומני Google – מחברים את הקופה בהגדרות.</p>'
+    : g.err === 'unknown_action' ? '<p class="src ag-note">יומני Google עוד לא מחוברים: צריך לעדכן את השרת (מדריך ההתקנה, שלב 5).</p>'
+    : g.err && g.err !== 'not_configured' ? `<p class="src ag-note">יומן Google לא נטען (${esc(g.err)}). מוצג מה שנשמר בטלפון.</p>`
+    : g.missing?.length ? `<p class="src ag-note">היומן של ${esc(g.missing.join(', '))} עוד לא משותף עם השרת.</p>` : '';
+  view.innerHTML = `
+    <div class="seg" style="margin-bottom:10px">${[['day', 'יום'], ['week', 'שבוע'], ['month', 'חודש'], ['tasks', 'משימות']].map(([k, l]) => `<button data-mode="${k}" class="${agMode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${agMode === 'tasks' ? '<div id="agBody"></div>' : `
+    <div class="ag-nav">
+      <button class="icon-btn" data-step="-1" aria-label="הקודם">›</button>
+      <button class="ag-title" id="agToday"><b>${esc(title)}</b>${agDate !== todayISO() ? '<span class="src">חזרה להיום</span>' : ''}</button>
+      <button class="icon-btn" data-step="1" aria-label="הבא">‹</button>
+    </div>
+    <div class="chips" style="margin:10px 0 2px">${[['', 'כולם'], ...names.map((n) => [n, n])].map(([k, l]) => `<button class="chip ${agWho === k ? 'on' : ''}" data-who="${esc(k)}">${esc(l)}</button>`).join('')}</div>
+    ${gNote}
+    <div id="agBody">${agMode === 'day' ? ag.dayHTML(s, agDate, agWho) : agMode === 'week' ? ag.weekHTML(s, agDate, agWho) : ag.monthHTML(s, agDate, agWho)}</div>`}`;
+  const body = $('#agBody');
+  if (agMode === 'tasks') tasksView(s, body);
+  view.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { agMode = b.dataset.mode; render(); }));
+  view.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => {
+    const n = Number(b.dataset.step);
+    agDate = agMode === 'day' ? ag.addDays(agDate, n) : agMode === 'week' ? ag.addDays(agDate, 7 * n) : addMonths(agDate.slice(0, 7), n) + '-01';
+    render();
+  }));
+  const tdy = $('#agToday'); if (tdy) tdy.onclick = () => { agDate = todayISO(); render(); };
+  view.querySelectorAll('[data-who]').forEach((b) => (b.onclick = () => { agWho = b.dataset.who; render(); }));
+  view.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => {
+    if (agMode === 'month' && b.classList.contains('ag-cell') && b.dataset.day !== agDate) { agDate = b.dataset.day; return render(); }
+    agDate = b.dataset.day; agMode = 'day'; render(); window.scrollTo({ top: 0 });
+  }));
+  view.querySelectorAll('[data-it]').forEach((b) => (b.onclick = () => openAgendaItem(b.dataset.it)));
+}
+
+function openAgendaItem(key) {
+  if (key[0] === 't') return openTask(key.slice(1));
+  const at = key.lastIndexOf('@'); // מזהי Google כוללים @ בעצמם
+  const id = key.slice(0, at); const day = key.slice(at + 1);
+  if (key[0] === 'e') return openEvent(id, day);
+  const g = ag.gcalInfo.events.find((x) => x.id === id);
+  if (!g) return;
+  const when = g.allDay ? (g.start.slice(0, 10) === g.end.slice(0, 10) ? `${fmtDate(g.start.slice(0, 10))} · כל היום` : `${fmtDate(g.start.slice(0, 10))} – ${fmtDate(g.end.slice(0, 10))}`)
+    : `${fmtDate(g.start.slice(0, 10))} · ${g.start.slice(11)}–${g.end.slice(11)}`;
+  openSheet(`<h3>${esc(g.title)}</h3>
+    <div class="muted">${when}</div>
+    ${g.owner ? `<div style="margin-top:8px"><span class="ag-pill ${ag.ownerCls(g.owner, getState().settings.names)}"><i></i>${esc(g.owner)}</span></div>` : ''}
+    ${g.place ? `<div style="margin-top:8px">📍 ${esc(g.place)}</div>` : ''}
+    <p class="src" style="margin-top:14px">האירוע מגיע מיומן Google${g.owner ? ' של ' + esc(g.owner) : ''}. משנים או מוחקים אותו ביומן עצמו, והלוז יתעדכן לבד.</p>
+    <button class="btn ghost block" data-close style="margin-top:8px">סגירה</button>`);
+}
+
+function openEvent(id, occ) {
+  const s = getState();
+  const names = s.settings.names;
+  const e = id ? s.events.find((x) => x.id === id) : { title: '', date: agDate < todayISO() ? todayISO() : agDate, start: '', end: '', owner: config.me, place: '', note: '', repeat: '', until: '' };
+  if (!e) return;
+  const canG = config.url && config.code;
+  let owner = e.owner || config.me;
+  openSheet(`<h3>${id ? 'אירוע בלוז' : 'אירוע חדש בלוז'}</h3>
+    <label class="f">מה</label><input class="in" id="et" value="${esc(e.title)}" placeholder="למשל: הרצאה, משמרת, תור לרופא">
+    <label class="f">של מי</label>
+    <div class="seg" id="eo">${[...names, ag.BOTH].map((n) => `<button data-o="${esc(n)}" class="${n === owner ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>
+    <div class="grid2"><div><label class="f">תאריך</label><input class="in" id="ed" type="date" value="${e.date}"></div>
+      <div><label class="f">חוזר</label><select class="in" id="er"><option value="">פעם אחת</option><option value="weekly" ${e.repeat === 'weekly' ? 'selected' : ''}>כל שבוע</option></select></div></div>
+    <div class="grid2"><div><label class="f">משעה</label><input class="in" id="es" type="time" value="${e.start || ''}"></div>
+      <div><label class="f">עד שעה</label><input class="in" id="ee" type="time" value="${e.end || ''}"></div></div>
+    <p class="src" style="margin:4px 0 0">בלי שעה = כל היום (למשל מילואים, חופש).</p>
+    <div id="ub" ${e.repeat ? '' : 'hidden'}><label class="f">חוזר עד (לא חובה)</label><input class="in" id="eu" type="date" value="${e.until || ''}"></div>
+    <label class="f">איפה</label><input class="in" id="ep" value="${esc(e.place || '')}">
+    <label class="f">הערה</label><textarea class="in" id="en" rows="2">${esc(e.note || '')}</textarea>
+    ${!id && canG ? '<label class="f"><input type="checkbox" id="eg"> להוסיף גם ליומן Google (התראה בטלפון)</label>' : ''}
+    ${e.gid ? '<p class="src">✓ נמצא גם ביומן Google. שינוי כאן לא משנה שם – לעדכן גם ביומן.</p>' : ''}
+    <div class="row" style="gap:8px;margin-top:14px"><button class="btn block" id="esv">שמירה</button>${id ? '<button class="btn danger" id="edl">מחיקה</button>' : ''}</div>
+    ${id && e.repeat && occ ? `<button class="btn ghost block" id="eskip" style="margin-top:8px">לבטל רק את ${fmtDate(occ)}</button>` : ''}
+    ${id && e.by ? `<p class="src">עודכן לאחרונה ע"י ${esc(e.by)}</p>` : ''}`, (root) => {
+    root.querySelectorAll('[data-o]').forEach((b) => (b.onclick = () => { owner = b.dataset.o; root.querySelectorAll('[data-o]').forEach((x) => x.classList.toggle('on', x === b)); }));
+    $('#er', root).onchange = (ev) => { $('#ub', root).hidden = !ev.target.value; };
+    $('#esv', root).onclick = () => {
+      const data = { title: $('#et', root).value.trim(), owner, date: $('#ed', root).value, start: $('#es', root).value, end: $('#ee', root).value,
+        repeat: $('#er', root).value, until: $('#er', root).value ? $('#eu', root).value : '', place: $('#ep', root).value.trim(), note: $('#en', root).value };
+      if (!data.title) return toast('חסר מה');
+      if (!data.date) return toast('חסר תאריך');
+      if (!data.start) data.end = '';
+      if (data.start && data.end && data.end <= data.start) return toast('שעת הסיום לפני ההתחלה');
+      const toGoogle = !id && $('#eg', root)?.checked;
+      let saved;
+      update((st) => {
+        st.events ||= [];
+        if (id) { saved = st.events.find((x) => x.id === id); Object.assign(saved, data); touch(saved); }
+        else { saved = touch(ag.newEvent(data)); st.events.push(saved); }
+      });
+      closeSheet(); toast('נשמר בלוז ✓');
+      if (toGoogle) {
+        api('event', { event: saved, defaultOwner: '' })
+          .then((r) => { update((st) => { const x = st.events.find((y) => y.id === saved.id); if (x) { x.gid = r.gid; touch(x); } }); toast(`נוסף גם ליומן Google${r.calendarOf ? ' של ' + r.calendarOf : ''} ✓`); })
+          .catch((err) => toast(err.message === 'unknown_action' ? 'השרת עוד לא עודכן – נשמר רק בלוז' : 'ליומן Google לא נוסף: ' + err.message));
+      }
+    };
+    const dl = $('#edl', root);
+    if (dl) dl.onclick = () => {
+      if (e.repeat && !confirm('למחוק את האירוע החוזר מכל השבועות?')) return;
+      update((st) => { const x = st.events.find((y) => y.id === id); x.deleted = true; touch(x); });
+      closeSheet(); toast('נמחק');
+    };
+    const sk = $('#eskip', root);
+    if (sk) sk.onclick = () => { update((st) => { const x = st.events.find((y) => y.id === id); x.skip = [...(x.skip || []), occ]; touch(x); }); closeSheet(); toast(`בוטל ל-${fmtDate(occ)}`); };
+  });
 }
 
 function openTask(id) {
@@ -843,5 +987,7 @@ if (!config.me) { config.me = getState().settings.names[0]; saveConfig(); }
 render();
 sync().catch(() => {});
 window.addEventListener('online', () => sync().catch(() => {}));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync().catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync().catch(() => {}); refreshGoogle(); } });
+// "בזמן אמת": כל 2 דקות כשהאפליקציה פתוחה – מושכים שינויים של השני (בלי לכתוב אם אין חדש)
+setInterval(() => { if (document.visibilityState === 'visible') { sync().catch(() => {}); refreshGoogle(); } }, 120000);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
