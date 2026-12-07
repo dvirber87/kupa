@@ -422,6 +422,7 @@ function showImportReport(root, p) {
         if (man && !tx.excluded) { man.deleted = true; man.note = 'הוחלף בייבוא'; touch(man); tx.cat = man.cat !== 'uncat' ? man.cat : tx.cat; }
         st.transactions.push(touch(tx));
       }
+      for (const id of p.supersede || []) { const t = st.transactions.find((x) => x.id === id); if (t) { t.deleted = true; t.note = 'הוחלף בגרסה הסופית מהבנק'; touch(t); } }
       for (const id of p.excludeExisting || []) { const t = st.transactions.find((x) => x.id === id); if (t) { t.excluded = true; t.excludedWhy = 'דביט – הפירוט נמצא במקס'; touch(t); } }
       st.settings.cardLabels = p.cardLabels; touch(st.settings);
       if (p.latestBalance && p.latestBalance.date >= st.accounts.checking.asOf) {
@@ -574,7 +575,7 @@ function openEvent(id, occ) {
     <div id="ub" ${e.repeat ? '' : 'hidden'}><label class="f">חוזר עד (לא חובה)</label><input class="in" id="eu" type="date" value="${e.until || ''}"></div>
     <label class="f">איפה</label><input class="in" id="ep" value="${esc(e.place || '')}">
     <label class="f">הערה</label><textarea class="in" id="en" rows="2">${esc(e.note || '')}</textarea>
-    ${!id && canG ? '<label class="f"><input type="checkbox" id="eg"> להוסיף גם ליומן Google (התראה בטלפון)</label>' : ''}
+    ${!id && canG ? '<label class="f"><input type="checkbox" id="eg" checked> להוסיף גם ליומן Google (מופיע בווידג'ט ובהתראות)</label>' : ''}
     ${e.gid ? '<p class="src">✓ נמצא גם ביומן Google. שינוי כאן לא משנה שם – לעדכן גם ביומן.</p>' : ''}
     <div class="row" style="gap:8px;margin-top:14px"><button class="btn block" id="esv">שמירה</button>${id ? '<button class="btn danger" id="edl">מחיקה</button>' : ''}</div>
     ${id && e.repeat && occ ? `<button class="btn ghost block" id="eskip" style="margin-top:8px">לבטל רק את ${fmtDate(occ)}</button>` : ''}
