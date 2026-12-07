@@ -265,3 +265,45 @@ table.t th { color: var(--ink3); font-weight: 500; }
 .empty { text-align: center; padding: 30px 10px; color: var(--ink3); }
 hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .src { font-size: 11px; color: var(--ink3); }
+
+/* ---------------- לוז ---------------- */
+:root { --p1: #7aa2ff; --p2: #f28bb8; --p0: var(--gold); }
+:root[data-theme='light'] { --p1: #3461d1; --p2: #c23d7e; }
+.o1 { --pc: var(--p1); } .o2 { --pc: var(--p2); } .o0 { --pc: var(--p0); }
+.ag-nav { display: flex; align-items: center; gap: 8px; }
+.ag-title { flex: 1; border: 0; background: none; color: var(--ink); font: inherit; font-size: 17px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.ag-note { margin: 8px 4px 0; }
+.ag-sum { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 6px; }
+.ag-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 99px; background: var(--card); border: 1px solid var(--line); font-size: 13px; }
+.ag-pill i, .legend i.o0, .legend i.o1, .legend i.o2 { width: 9px; height: 9px; border-radius: 50%; background: var(--pc); display: inline-block; }
+.legend i.sq { border-radius: 2px; }
+.ag-free { margin: 6px 2px 0; padding: 10px 12px; border-radius: 14px; background: rgba(52,211,153,.08); border: 1px solid rgba(52,211,153,.22); font-size: 14px; }
+.ag-list { padding-top: 4px; padding-bottom: 4px; }
+.ag-row { display: flex; align-items: stretch; gap: 10px; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: right; cursor: pointer; }
+.ag-row:last-child { border-bottom: 0; }
+.ag-time { width: 48px; flex: none; display: flex; flex-direction: column; font-size: 12px; color: var(--ink2); line-height: 1.35; direction: ltr; text-align: right; }
+.ag-time b { font-size: 14px; color: var(--ink); font-weight: 600; }
+.ag-bar { width: 4px; flex: none; border-radius: 4px; background: var(--pc); }
+.ag-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ag-main .t { font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-main .s { font-size: 12px; color: var(--ink3); }
+.ag-row.done .t { text-decoration: line-through; color: var(--ink3); }
+.ag-day { padding-top: 10px; padding-bottom: 6px; }
+.ag-day.today { border-color: var(--gold); }
+.ag-dayhead { display: flex; justify-content: space-between; align-items: center; width: 100%; border: 0; background: none; color: var(--ink); font: inherit; padding: 4px 0 6px; cursor: pointer; }
+.ag-day.today .ag-dayhead b { color: var(--gold); }
+.ag-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.ag-dow { text-align: center; font-size: 11px; color: var(--ink3); padding-bottom: 4px; }
+.ag-cell { aspect-ratio: 1 / 1.05; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--ink); font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 5px 0 0; gap: 4px; cursor: pointer; min-width: 0; }
+.ag-cell .n { font-size: 14px; }
+.ag-cell.out { opacity: .35; }
+.ag-cell.today .n { color: var(--gold); font-weight: 800; }
+.ag-cell.sel { border-color: var(--gold); background: rgba(217,181,108,.1); }
+.ag-cell .dots { display: flex; gap: 2px; flex-wrap: wrap; justify-content: center; max-width: 30px; }
+.ag-cell .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--pc); }
+.ag-cell .dots i.sq { border-radius: 1px; }
+.ag-cell .dots em { font-size: 9px; font-style: normal; color: var(--ink3); line-height: 6px; }
+.ag-brief { display: block; width: 100%; text-align: right; cursor: pointer; color: var(--ink); font: inherit; }
+.ag-brief-line { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 15px; }
+.ag-brief-line i { width: 8px; height: 8px; border-radius: 50%; background: var(--pc); flex: none; }
+.ag-brief-line span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
