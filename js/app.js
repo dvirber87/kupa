@@ -20,7 +20,7 @@ let sandbox = null; // תרחיש "מה אם" שלא נשמר
 /* ---------------- shell ---------------- */
 // ברירת המחדל: בהיר ורגוע. מי שבחר בעצמו מצב כהה – נשאר בכהה.
 if (!config.themePicked) { config.theme = 'light'; saveConfig(); }
-function applyTheme() { document.documentElement.dataset.theme = config.theme; $('meta[name=theme-color]').content = config.theme === 'light' ? '#f6f4ef' : '#0b1020'; }
+function applyTheme() { document.documentElement.dataset.theme = config.theme; $('meta[name=theme-color]').content = config.theme === 'light' ? '#f2f2f7' : '#000000'; }
 applyTheme();
 $('#themeBtn').onclick = () => { config.theme = config.theme === 'light' ? 'dark' : 'light'; config.themePicked = true; saveConfig(); applyTheme(); };
 $('#settingsBtn').onclick = openSettings;
@@ -111,7 +111,7 @@ function home(s) {
     <div class="sec-h"><span>הצנצנות שלנו</span><button class="link" data-act="future">הכול ›</button></div>
     <section class="jars">
       ${jars.map((j) => `<button class="jar-c" data-jar="${j.id}">
-        <div class="jar" aria-hidden="true"><span style="height:${Math.max(4, Math.round(j.pct * 100))}%"></span></div>
+        <div class="jar" aria-hidden="true"><span style="height:${Math.max(4, Math.round(j.pct * 100))}%;width:${Math.max(2, Math.round(j.pct * 100))}%"></span></div>
         <b>${esc(j.name)}</b><small>${Math.round(j.pct * 100)}%</small><small class="muted">${esc(j.sub)}</small></button>`).join('')}
     </section>
 
