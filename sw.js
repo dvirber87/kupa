@@ -1,5 +1,5 @@
 // Service worker: האפליקציה נפתחת גם בלי אינטרנט. הנתונים נשמרים בטלפון ומסתנכרנים כשיש רשת.
-const CACHE = 'kupa-v5';
+const CACHE = 'kupa-v6';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/util.js', 'js/seed.js', 'js/store.js', 'js/calc.js', 'js/agenda.js',
