@@ -353,3 +353,131 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .ag-brief-line { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 15px; }
 .ag-brief-line i { width: 8px; height: 8px; border-radius: 50%; background: var(--pc); flex: none; }
 .ag-brief-line span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* =====================================================================
+   שכבת עיצוב בסגנון iOS – מינימלי, מערכתי, רגוע (גוברת על כל מה שלמעלה)
+   ===================================================================== */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Hebrew', 'Heebo', system-ui, 'Segoe UI', Arial, sans-serif;
+  --serif: var(--font);
+  --bg: #000000; --bg2: #1c1c1e; --card: #1c1c1e; --card-solid: #1c1c1e;
+  --line: rgba(84, 84, 88, 0.55);
+  --ink: #ffffff; --ink2: rgba(235, 235, 245, 0.6); --ink3: rgba(235, 235, 245, 0.32);
+  --gold: #0a84ff; --gold2: #0a84ff;
+  --ok: #30d158; --warn: #ff9f0a; --bad: #ff453a; --info: #64d2ff;
+  --fill: rgba(118, 118, 128, 0.24);
+  --tint-ok: rgba(48, 209, 88, 0.14); --tint-mid: rgba(255, 159, 10, 0.14); --tint-low: rgba(255, 69, 58, 0.14);
+  --shadow: none; --radius: 14px;
+  --bar: rgba(22, 22, 24, 0.78);
+}
+:root[data-theme='light'] {
+  --bg: #f2f2f7; --bg2: #e5e5ea; --card: #ffffff; --card-solid: #ffffff;
+  --line: rgba(60, 60, 67, 0.18);
+  --ink: #000000; --ink2: rgba(60, 60, 67, 0.62); --ink3: rgba(60, 60, 67, 0.34);
+  --gold: #007aff; --gold2: #007aff;
+  --ok: #34c759; --warn: #ff9500; --bad: #ff3b30; --info: #32ade6;
+  --fill: rgba(118, 118, 128, 0.12);
+  --tint-ok: rgba(52, 199, 89, 0.12); --tint-mid: rgba(255, 149, 0, 0.12); --tint-low: rgba(255, 59, 48, 0.10);
+  --shadow: none;
+  --bar: rgba(249, 249, 249, 0.82);
+}
+body, :root[data-theme='light'] body { background: var(--bg); font-family: var(--font); letter-spacing: -0.01em; }
+svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* סרגל עליון: שקוף, דק */
+.topbar { background: var(--bar); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: 0.5px solid var(--line); padding: calc(env(safe-area-inset-top) + 8px) 16px 8px; }
+.brand-mark { display: none; }
+.brand-name { font-family: var(--font); font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
+.brand-sub { font-size: 12px; color: var(--ink3); }
+.icon-btn { width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--fill); color: var(--gold); padding: 7px; display: grid; place-items: center; }
+
+/* כרטיסים: לבן שטוח, פינות iOS, בלי צל */
+.view { padding: 8px 16px 0; }
+.card { background: var(--card); border: 0; border-radius: var(--radius); box-shadow: none; padding: 16px; margin-bottom: 12px; }
+.hero { background: var(--card); border: 0; }
+.hero::after { display: none; }
+.hero-big, .today-v, .brand-name, .sheet h3, .decision .q { font-family: var(--font); }
+.section-title, .sec-h { font-size: 13px; font-weight: 400; color: var(--ink2); text-transform: none; margin: 22px 16px 7px; letter-spacing: 0; }
+.muted { color: var(--ink2); } .src { color: var(--ink3); }
+
+/* כפתורים */
+.btn, :root[data-theme='light'] .btn { background: var(--gold); color: #fff; border-radius: 12px; font-weight: 600; font-size: 17px; padding: 13px 16px; box-shadow: none; }
+.btn.ghost { background: var(--fill); color: var(--gold); border: 0; }
+.btn.danger { background: var(--fill); color: var(--bad); border: 0; }
+.link { color: var(--gold); font-size: 15px; }
+.chip { background: var(--fill); border: 0; border-radius: 9px; padding: 7px 13px; font-size: 14px; }
+.chip.on, :root[data-theme='light'] .chip.on { background: var(--gold); color: #fff; }
+.seg { background: var(--fill); border: 0; border-radius: 9px; padding: 2px; }
+.seg button { border-radius: 7px; font-size: 13px; padding: 6px; }
+.seg button.on { background: var(--card); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04); font-weight: 600; }
+.in { background: var(--card); border: 0.5px solid var(--line); border-radius: 10px; }
+.sheet .in { background: var(--fill); border: 0; }
+.in:focus { border-color: var(--gold); }
+
+/* רשימות בסגנון "Inset grouped" */
+.item, .env, .task { border-bottom: 0.5px solid var(--line); padding: 11px 0; }
+.item .ic { background: var(--fill); border-radius: 8px; width: 30px; height: 30px; font-size: 16px; }
+.alert, .opt { background: var(--card); border: 0; border-radius: 12px; }
+.alert.bad, .alert.warn, .alert.ok { border: 0; }
+.alert.bad { background: var(--tint-low); } .alert.warn { background: var(--tint-mid); } .alert.ok { background: var(--tint-ok); }
+.decision { background: var(--card); border: 0; }
+.opt.rec { box-shadow: inset 0 0 0 2px var(--gold); }
+.tag { background: var(--fill); border-radius: 6px; }
+.bar { height: 6px; background: var(--fill); }
+.bar > span, .bar.ok > span { background: var(--gold); }
+.bar.ok > span { background: var(--ok); } .bar.warn > span { background: var(--warn); } .bar.bad > span { background: var(--bad); }
+.kpi { background: var(--fill); border: 0; border-radius: 12px; }
+
+/* סרגל לשוניות: זכוכית iOS */
+.tabbar { background: var(--bar); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-top: 0.5px solid var(--line); height: calc(56px + env(safe-area-inset-bottom)); padding-top: 6px; }
+.tabbar button { font-size: 10px; font-weight: 500; color: var(--ink3); gap: 2px; }
+.tabbar .ti { width: 26px; height: 26px; display: block; }
+.tabbar button.active { color: var(--gold); }
+.tabbar button.active .ti, :root[data-theme='light'] .tabbar button.active .ti { transform: none; text-shadow: none; }
+.tabbar button.active svg { stroke-width: 2.1; }
+.fab, :root[data-theme='light'] .fab { width: 52px; height: 52px; border-radius: 50%; background: var(--gold); color: #fff; box-shadow: 0 4px 14px rgba(0, 122, 255, 0.3); padding: 13px; bottom: calc(56px + env(safe-area-inset-bottom) + 16px); }
+.fab svg { stroke-width: 2.4; }
+
+/* גיליון תחתון */
+.sheet-backdrop { background: rgba(0, 0, 0, 0.35); }
+.sheet-panel { background: var(--bg); border: 0; border-radius: 14px 14px 0 0; }
+.sheet h3 { font-size: 20px; font-weight: 700; }
+.sheet .card { background: var(--card); }
+.toast { background: var(--card); border: 0; border-radius: 14px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18); }
+
+/* ---------- מסך הבית המינימלי ---------- */
+.hello { flex-direction: column; align-items: flex-start; gap: 0; margin: 6px 0 14px; }
+.hello span { order: -1; font-size: 13px; font-weight: 600; color: var(--ink2); }
+.hello div { font-size: 32px; font-weight: 700; letter-spacing: -0.03em; }
+.today, .today.tone-ok, .today.tone-mid, .today.tone-low { background: var(--card); padding: 18px 16px 16px; }
+.today-k { font-size: 15px; color: var(--ink2); }
+.today-v, .tone-ok .today-v, .tone-mid .today-v, .tone-low .today-v { color: var(--ink); font-size: 48px; font-weight: 700; letter-spacing: -0.03em; margin: 0 0 14px; }
+.pace-bar { height: 6px; background: var(--fill); }
+.pace-bar span, .tone-ok .pace-bar span { background: var(--gold); opacity: 1; }
+.tone-mid .pace-bar span { background: var(--warn); } .tone-low .pace-bar span { background: var(--bad); }
+.pace-bar i { background: var(--ink2); width: 2px; top: -3px; height: 12px; }
+.today-s { font-size: 13px; }
+.today-s span:first-child::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-inline-end: 6px; background: var(--ok); vertical-align: 1px; }
+.tone-mid .today-s span:first-child::before { background: var(--warn); } .tone-low .today-s span:first-child::before { background: var(--bad); }
+.streak, :root:not([data-theme='light']) .streak { background: var(--fill); color: var(--ink2); font-weight: 500; border-radius: 8px; padding: 4px 10px; }
+
+/* צנצנות → שורות התקדמות נקיות בכרטיס אחד */
+.jars { display: block; background: var(--card); border-radius: var(--radius); padding: 0 16px; margin-bottom: 12px; }
+.jar-c { display: grid; grid-template-columns: 1fr auto; grid-template-areas: 'name pct' 'bar bar' 'sub sub'; align-items: center; gap: 4px 8px; width: 100%; border: 0; border-bottom: 0.5px solid var(--line); border-radius: 0; background: none; box-shadow: none; padding: 13px 0; text-align: right; }
+.jar-c:last-child { border-bottom: 0; }
+.jar-c b { grid-area: name; font-size: 16px; font-weight: 500; }
+.jar-c small:nth-of-type(1) { grid-area: pct; font-size: 15px; color: var(--ink2); }
+.jar-c small:nth-of-type(2) { grid-area: sub; font-size: 12px; color: var(--ink3); text-align: right; }
+.jar { grid-area: bar; width: 100%; height: 6px; border: 0; border-radius: 99px; margin: 2px 0 0; background: var(--fill); }
+.jar span, .jar-c:nth-child(2) .jar span, .jar-c:nth-child(3) .jar span { top: 0; bottom: 0; right: 0; left: auto; height: 100% !important; border-radius: 99px; opacity: 1; background: var(--ok); }
+.jar-c:nth-child(2) .jar span { background: var(--gold); } .jar-c:nth-child(3) .jar span { background: #af52de; }
+.focus-t, .step-t { font-size: 17px; font-weight: 600; }
+.step { border: 0; }
+.quiet-row { gap: 12px; }
+.quiet { background: var(--card); }
+.quiet b { font-size: 17px; font-weight: 600; }
+
+/* iOS layer – small fixes */
+.today-s{gap:10px}
+.today-s span:last-child{white-space:nowrap;flex:none}
+.btn.ghost{white-space:nowrap;flex:none}
