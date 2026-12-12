@@ -480,4 +480,24 @@ svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width:
 /* iOS layer – small fixes */
 .today-s{gap:10px}
 .today-s span:last-child{white-space:nowrap;flex:none}
-.btn.ghost{white-space:nowrap;flex:none}
+.btn.ghost:not(.block){white-space:nowrap;flex:none}
+
+/* ---------- lock screen ---------- */
+#lock{position:fixed;inset:0;z-index:2000;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 56px) 24px calc(env(safe-area-inset-bottom) + 28px)}
+body.is-locked{overflow:hidden}
+body.is-covered #view,body.is-covered .tabbar,body.is-covered #sheet{visibility:hidden}
+.lk-top{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+.lk-icon{width:64px;height:64px;border-radius:15px;margin-bottom:6px}
+.lk-title{font-size:22px;font-weight:700}
+.lk-sub{color:var(--ink2);font-size:15px}
+.lk-dots{display:flex;gap:16px;margin-top:18px;direction:ltr}
+.lk-dots i{width:13px;height:13px;border-radius:50%;border:1.5px solid var(--ink);display:block}
+.lk-dots i.on{background:var(--ink)}
+.lk-dots.shake{animation:lkshake .35s}
+@keyframes lkshake{20%,60%{transform:translateX(-9px)}40%,80%{transform:translateX(9px)}}
+.lk-msg{min-height:20px;color:var(--bad);font-size:14px;margin-top:6px}
+.lk-pad{display:grid;grid-template-columns:repeat(3,78px);gap:16px 26px;direction:ltr}
+.lk-pad button{width:78px;height:78px;border-radius:50%;border:0;background:rgba(120,120,128,.2);color:var(--ink);font-size:30px;font-weight:400;font-family:inherit;cursor:pointer}
+.lk-pad button:active{opacity:.55}
+.lk-pad button[data-k=del],.lk-pad .lk-bio{background:transparent;font-size:24px}
+.lk-pad span{display:block}
