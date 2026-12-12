@@ -51,8 +51,10 @@ const setSync = (status, error = '') => { syncInfo.status = status; syncInfo.err
 export const connected = () => !!(config.url && (config.device || config.code));
 export const deviceModel = () => (/iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'מחשב');
 
-async function call(action, extra = {}) {
+let upgrading = null;
+async function call(action, extra = {}, retried = false) {
   if (!config.url || (action !== 'register' && !config.device && !config.code)) throw new Error('not_configured');
+  if (action !== 'register' && upgrading) await upgrading; // כל הקריאות מחכות למעבר למפתח אישי
   // אחרי ההרשמה הטלפון שולח רק את המפתח שלו. הקוד המשפחתי לא נשמר בטלפון.
   const auth = action === 'register' ? {} : config.device ? { device: config.device } : { code: config.code };
   // text/plain כדי לא לעורר preflight של CORS מול Apps Script
@@ -63,6 +65,7 @@ async function call(action, extra = {}) {
   });
   const data = await res.json();
   if (!data.ok && data.error === 'revoked') wipeDevice();
+  if (!data.ok && data.error === 'need_device' && !retried && config.code) { await upgradeToDevice(); return call(action, extra, true); }
   if (!data.ok) throw Object.assign(new Error(data.error || 'error'), { data });
   return data;
 }
@@ -79,10 +82,12 @@ export async function registerDevice({ invite, code, name }) {
 }
 
 /** טלפון שעדיין מחובר בקוד הישן → מקבל מפתח משלו (פעם אחת, אוטומטית). */
-export async function upgradeToDevice() {
-  if (!config.url || config.device || !config.code) return;
-  try { await registerDevice({ code: config.code, name: config.me }); }
-  catch (e) { if (e.message === 'unauthorized') { delete config.code; saveConfig(); } } // שרת ישן (unknown_action) – ממשיכים בקוד עד שיתעדכן
+export function upgradeToDevice() {
+  if (!config.url || config.device || !config.code) return Promise.resolve();
+  upgrading ||= registerDevice({ code: config.code, name: config.me })
+    .catch((e) => { if (e.message === 'unauthorized') { delete config.code; saveConfig(); } }) // שרת ישן (unknown_action) – ממשיכים בקוד עד שיתעדכן
+    .finally(() => { upgrading = null; });
+  return upgrading;
 }
 
 /** הטלפון נותק מרחוק (אבד/נגנב) → מוחקים ממנו את כל הנתונים. הנתונים עצמם נשארים בגיליון. */

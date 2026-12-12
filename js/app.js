@@ -1054,9 +1054,10 @@ function checkJoinHash() {
 checkJoinHash();
 window.addEventListener('hashchange', checkJoinHash);
 if (!config.me) { config.me = getState().settings.names[0]; saveConfig(); }
+// טלפון שמחובר עדיין בקוד המשפחתי → מקבל מפתח אישי (לפני כל קריאה אחרת); ואז בודקים אם היועץ החכם פעיל
+const upgraded = upgradeToDevice();
 render();
-// טלפון שמחובר עדיין בקוד המשפחתי → מקבל מפתח אישי; ואז בודקים אם היועץ החכם פעיל
-upgradeToDevice()
+upgraded
   .then(() => (connected() ? api('ping').then((r) => { if (config.hasAi !== !!r.hasAi) { config.hasAi = !!r.hasAi; saveConfig(); if (tab === 'advisor') render(); } }) : null))
   .catch(() => {})
   .finally(() => sync().catch(() => {}));
