@@ -1,8 +1,9 @@
 // הקופה – ממשק המשתמש
-import { getState, update, onChange, config, saveConfig, sync, syncInfo, api, touch, replaceState, resetToSeed, now, merge } from './store.js';
+import { getState, update, onChange, config, saveConfig, sync, syncInfo, api, touch, replaceState, resetToSeed, now, merge, connected, registerDevice, upgradeToDevice } from './store.js';
 import * as calc from './calc.js';
 import { prepareImport, describeCheck } from './importer.js';
-import { ask, QUICK, snapshotPrompt } from './advisor.js';
+import { ask, QUICK } from './advisor.js';
+import * as lock from './lock.js';
 import { cushionChart } from './charts.js';
 import * as ag from './agenda.js';
 import { nis, money, toAg, todayISO, thisMonth, monthKey, addMonths, monthName, fmtDate, daysUntil, uid, esc, sum, clamp } from './util.js';
@@ -62,7 +63,7 @@ function render() {
 
 /* ---------------- HOME ---------------- */
 function home(s) {
-  if (!s.profile?.text && !(config.url && config.code)) {
+  if (!s.profile?.text && !connected()) {
     view.innerHTML = `<section class="card hero"><div style="position:relative;z-index:1">
       <div class="hero-label">ברוכים הבאים</div>
       <div class="hero-big" style="font-size:34px">הקופה של הבית</div>
@@ -504,13 +505,13 @@ function tasksView(s, el = view) {
 
 /* ---------------- לוז ---------------- */
 function refreshGoogle(force = false) {
-  if (!(config.url && config.code)) return;
+  if (!connected()) return;
   ag.loadGoogle(api, agDate, '', force).then((changed) => { if (changed && (tab === 'agenda' || tab === 'home')) render(); });
 }
 
 function agendaView(s) {
   const names = s.settings.names;
-  const ready = config.url && config.code;
+  const ready = connected();
   if (agMode !== 'tasks') refreshGoogle();
   const ws = ag.weekStart(agDate);
   const title = agMode === 'day' ? ag.dayTitle(agDate)
@@ -571,7 +572,7 @@ function openEvent(id, occ) {
   const names = s.settings.names;
   const e = id ? s.events.find((x) => x.id === id) : { title: '', date: agDate < todayISO() ? todayISO() : agDate, start: '', end: '', owner: config.me, place: '', note: '', repeat: '', until: '' };
   if (!e) return;
-  const canG = config.url && config.code;
+  const canG = connected();
   let owner = e.owner || config.me;
   openSheet(`<h3>${id ? 'אירוע בלוז' : 'אירוע חדש בלוז'}</h3>
     <label class="f">מה</label><input class="in" id="et" value="${esc(e.title)}" placeholder="למשל: הרצאה, משמרת, תור לרופא">
@@ -776,94 +777,84 @@ function openBalances() {
 }
 
 /* ---------------- ADVISOR ---------------- */
+// עונה כאן בתוך האפליקציה. עם מפתח Gemini בשרת – יועץ חכם; בלי – המנוע המובנה.
 let busy = false;
 function advisorView(s) {
-  if (!config.hasAi) return freeAdvisorView(s);
-  const ready = config.url && config.code;
-  const shown = (s.chat || []).filter((m) => m.show);
+  const shown = (s.chat || []).filter((m) => m.show && m.text);
+  const smart = config.hasAi && connected();
   view.innerHTML = `
-    ${!ready ? `<div class="alert warn"><span class="ai">✦</span><span>היועץ צריך חיבור לשרת (Google Apps Script) ומפתח Claude. <button class="link" id="goSet">להגדרות ←</button></span></div>` : ''}
-    <section class="card" style="background:linear-gradient(160deg,rgba(217,181,108,.12),transparent)">
-      <div style="font-family:var(--serif);font-size:19px;font-weight:700">היועץ של הבית ✦</div>
-      <div class="muted small" style="margin-top:4px">עונה לפי הנתונים שלכם. כל מספר מחושב בקוד של האפליקציה ומוצג מאיפה הגיע. לא יועץ מורשה; זכויות – לאמת מול ביטוח לאומי / רו"ח.</div>
+    <section class="card">
+      <div style="font-size:19px;font-weight:700">היועץ של הבית ✦</div>
+      <div class="muted small" style="margin-top:4px;line-height:1.6">${smart
+        ? 'עונה כאן לפי המספרים שלכם. יוצאים רק סיכומים לפי נושא – בלי שמות, בלי פירוט קניות ובלי הערות.'
+        : 'עונה כאן מהמנוע המובנה של האפליקציה. היועץ החכם יופעל ברגע שיתווסף מפתח חינמי בשרת.'}
+        לא יועץ מורשה; זכויות – לאמת מול ביטוח לאומי / רו״ח.</div>
     </section>
     <div class="chips" style="margin-bottom:12px">${QUICK.map((q, i) => `<button class="chip" data-q="${i}">${esc(q)}</button>`).join('')}</div>
-    <div class="chat" id="chat">${shown.map((m) => `<div class="msg ${m.role === 'user' ? 'me' : 'ai'}">${fmtAi(m.text)}${m.tools?.length ? `<div class="tools">חושב בקוד: ${m.tools.map(toolName).join(' · ')}</div>` : ''}</div>`).join('') || '<div class="empty">שאלו כל דבר על הכסף של הבית.</div>'}
-      ${busy ? '<div class="msg ai"><span class="typing"><i></i><i></i><i></i></span> <span class="muted small" id="step">חושב…</span></div>' : ''}</div>
-    <div class="composer"><textarea class="in" id="qin" rows="1" placeholder="למשל: אפשר לקנות עגלה ב-₪1,800 החודש?"></textarea><button class="btn" id="send" ${busy || !ready ? 'disabled' : ''}>שלח</button></div>
+    <div class="chat" id="chat">${shown.map((m) => `<div class="msg ${m.role === 'user' ? 'me' : 'ai'}">${fmtAi(m.text)}${m.local && m.role !== 'user' ? `<div class="tools">מהמנוע המובנה${m.note ? ' · ' + esc(m.note) : ''}</div>` : ''}</div>`).join('') || '<div class="empty">שאלו כל דבר על הכסף של הבית.</div>'}
+      ${busy ? '<div class="msg ai"><span class="typing"><i></i><i></i><i></i></span> <span class="muted small">חושב…</span></div>' : ''}</div>
+    <div class="composer"><textarea class="in" id="qin" rows="1" placeholder="למשל: אפשר לקנות עגלה ב-₪1,800 החודש?"></textarea><button class="btn" id="send" ${busy ? 'disabled' : ''}>שלח</button></div>
     ${shown.length ? '<button class="link" id="clr" style="margin-top:10px">ניקוי השיחה</button>' : ''}`;
-  const gs = $('#goSet'); if (gs) gs.onclick = openSettings;
   view.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => send(QUICK[b.dataset.q])));
   $('#send').onclick = () => send($('#qin').value);
+  $('#qin').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.target.value); } };
   const clr = $('#clr'); if (clr) clr.onclick = () => update((st) => { st.chat = []; }, {});
   const c = $('#chat'); c.lastElementChild?.scrollIntoView({ block: 'end' });
 }
-/** יועץ חינמי: האפליקציה מחשבת את המספרים, מעתיקה שאלה+נתונים, ופותחת את Claude שכבר יש לכם (בלי מפתח API). */
-function freeAdvisorView(s) {
-  const link = s.settings.claudeUrl || 'https://claude.ai/new';
-  view.innerHTML = `
-    <section class="card" style="background:linear-gradient(160deg,rgba(217,181,108,.12),transparent)">
-      <div style="font-family:var(--serif);font-size:19px;font-weight:700">היועץ של הבית ✦</div>
-      <div class="muted small" style="margin-top:6px;line-height:1.6">בוחרים שאלה ← האפליקציה מחשבת את המספרים העדכניים ומעתיקה אותם יחד עם השאלה ← נפתח Claude ← מדביקים ושולחים. בחינם, דרך המנוי שכבר יש לכם.</div>
-    </section>
-    <div class="section-title">שאלות מוכנות</div>
-    <section class="card stack">${QUICK.map((q, i) => `<button class="opt" data-fq="${i}"><b>${esc(q)}</b></button>`).join('')}</section>
-    <div class="section-title">או שאלה משלך</div>
-    <section class="card"><textarea class="in" id="fqin" rows="3" placeholder="למשל: אפשר לקנות עגלה ב-₪1,800 החודש?"></textarea>
-      <button class="btn block" id="fqgo" style="margin-top:10px">העתקה ופתיחת Claude</button>
-      <label class="f">קישור לפרויקט "יועץ כלכלת הבית" ב-Claude (לא חובה)</label>
-      <input class="in" id="curl" value="${esc(s.settings.claudeUrl || '')}" placeholder="https://claude.ai/project/…" style="direction:ltr">
-      <p class="src">עם קישור לפרויקט, Claude יכיר גם את כל ההיסטוריה והמסמכים שלכם. המספרים בהודעה מחושבים באפליקציה – Claude רק מסביר.</p></section>`;
-  const go = async (q) => {
-    if (!q.trim()) return toast('כתבו שאלה');
-    const text = snapshotPrompt({ ...getState(), _me: config.me }, q.trim());
-    try { await navigator.clipboard.writeText(text); toast('הועתק ✓ – הדביקו ב-Claude ושלחו'); }
-    catch { openSheet(`<h3>העתיקו את הטקסט</h3><textarea class="in" rows="12">${esc(text)}</textarea>`); }
-    setTimeout(() => window.open(link, '_blank'), 600);
-  };
-  view.querySelectorAll('[data-fq]').forEach((b) => (b.onclick = () => go(QUICK[b.dataset.fq])));
-  $('#fqgo').onclick = () => go($('#fqin').value);
-  $('#curl').onchange = (e) => update((st) => { st.settings.claudeUrl = e.target.value.trim(); touch(st.settings); });
-}
 
-const toolName = (t) => ({ get_overview: 'תמונת מצב', query_transactions: 'חיפוש תנועות', month_summary: 'סיכום חודש', run_forecast: 'תחזית', can_afford: 'אפשר להרשות', add_task: 'הוספת משימה' })[t] || t;
-function fmtAi(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#+\s*(.+)$/gm, '<b>$1</b>'); }
+function fmtAi(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#+\s*(.+)$/gm, '<b>$1</b>').replace(/^\s*[*-]\s+/gm, '• '); }
 
 async function send(text) {
   text = (text || '').trim();
   if (!text || busy) return;
-  const s = getState();
-  const history = (s.chat || []).filter((m) => m.api).slice(-6).map((m) => m.api).flat(); // 6 החלפות אחרונות – חוסך עלות
+  const history = (getState().chat || []).filter((m) => m.show && m.text && !m.local).slice(-8).map((m) => ({ role: m.role, text: m.text }));
   update((st) => { st.chat = st.chat || []; st.chat.push({ role: 'user', text, show: true }); }, {});
   busy = true; render();
   try {
-    const r = await ask({ ...getState(), _me: config.me }, history, text, {
-      onStep: (n) => { const el = $('#step'); if (el) el.textContent = toolName(n) + '…'; },
-      addTask: (t) => update((st) => st.tasks.push(touch(t))),
-    });
-    // שומרים את ההיסטוריה המלאה ל-API (כולל בלוקים של חשיבה וכלים) – חובה להחזיר אותה כמו שהיא
-    const newApi = r.messages.slice(history.length);
-    update((st) => { st.chat.push({ role: 'assistant', text: r.text, show: true, tools: [...new Set(r.used)], api: newApi }); st.chat = st.chat.slice(-40); }, {});
+    const r = await ask(getState(), history, text, { hasAi: config.hasAi && connected() });
+    update((st) => { st.chat.push({ role: 'assistant', text: r.text, show: true, local: r.source === 'local', note: r.note || '' }); st.chat = st.chat.slice(-40); }, {});
   } catch (e) {
-    const msg = e.message === 'no_api_key' ? 'אין מפתח Claude בשרת. ראו docs/SETUP.md שלב 4.' : e.message === 'not_configured' ? 'צריך לחבר את השרת בהגדרות.' : 'שגיאה: ' + e.message;
-    update((st) => { st.chat.push({ role: 'assistant', text: msg, show: true }); }, {});
+    update((st) => { st.chat.push({ role: 'assistant', text: 'משהו השתבש: ' + e.message, show: true, local: true }); }, {});
   } finally { busy = false; render(); }
 }
 
 /* ---------------- SETTINGS ---------------- */
+const ago = (ms) => { if (!ms) return ''; const d = Math.floor((Date.now() - ms) / 86400000); return d <= 0 ? 'היום' : d === 1 ? 'אתמול' : `לפני ${d} ימים`; };
+
 function openSettings() {
   const s = getState();
+  const on = connected();
   openSheet(`<h3>הגדרות</h3>
     <label class="f">מי משתמש בטלפון הזה</label>
     <div class="seg" id="me">${s.settings.names.map((n) => `<button data-me="${n}" class="${config.me === n ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <hr class="sep"><b>סנכרון עם Google Sheets</b>
-    <label class="f">כתובת השרת (Apps Script /exec)</label><input class="in" id="url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" value="${esc(config.url)}" placeholder="https://script.google.com/macros/s/…/exec" style="direction:ltr">
-    <label class="f">קוד משפחתי <button class="link" id="showCode" type="button">הצגה</button></label><input class="in" id="code" type="password" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" value="${esc(config.code)}" style="direction:ltr">
-    <div class="row" style="gap:8px;margin-top:10px"><button class="btn block" id="conn">חיבור ובדיקה</button><button class="btn ghost" id="snow">סנכרון</button></div>
-    <div id="cres" class="src" style="margin-top:8px">${config.lastSync ? 'סנכרון אחרון: ' + new Date(config.lastSync).toLocaleString('he-IL') : ''}</div>
-    ${config.url && config.code ? `<hr class="sep"><b>הזמנת ${esc(other())} לאפליקציה</b>
-    <p class="src" style="margin:6px 0">שולחים קישור אחד בוואטסאפ – לחיצה עליו מחברת את הטלפון. הקישור כולל את הקוד המשפחתי, אז שולחים רק ל${esc(other())}.</p>
-    <button class="btn block" id="invite">💬 שליחת קישור ל${esc(other())}</button>` : ''}
+
+    <hr class="sep"><b>🔒 אבטחה</b>
+    ${lock.enabled() ? `
+      <p class="src" style="margin:6px 0">האפליקציה נעולה בקוד${lock.hasBio() ? ' וב-Face ID' : ''}. ברקע התוכן מוסתר.</p>
+      <label class="f">נעילה אחרי יציאה מהאפליקציה</label>
+      <div class="seg" id="after">${[[0, 'מיד'], [1, 'דקה'], [5, '5 דקות']].map(([m, t]) => `<button data-after="${m}" class="${lock.after() === m ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <div id="bioRow"></div>
+      <div class="row" style="gap:8px;margin-top:10px"><button class="btn ghost block" id="pinChange">שינוי קוד</button><button class="btn ghost block" id="pinOff">ביטול הנעילה</button></div>`
+    : `<p class="src" style="margin:6px 0">מי שמחזיק את הטלפון פתוח רואה את כל הכסף של הבית. נעילה בקוד (ו-Face ID) סוגרת את זה.</p>
+      <button class="btn block" id="pinOn">הפעלת נעילה</button>`}
+
+    <hr class="sep"><b>חיבור וסנכרון</b>
+    ${on ? `
+      <p class="src" style="margin:6px 0">מחובר ✓ ${config.device ? '· לטלפון הזה יש מפתח אישי' : '· עובר למפתח אישי…'}${config.lastSync ? ' · סנכרון אחרון: ' + new Date(config.lastSync).toLocaleString('he-IL') : ''}</p>
+      <button class="btn ghost block" id="snow">סנכרון עכשיו</button>
+      <label class="f">טלפונים מחוברים</label>
+      <div id="devs" class="stack"><div class="muted small">טוען…</div></div>
+      <button class="btn block" id="invite" style="margin-top:10px">💬 הזמנת ${esc(other())} (קישור חד-פעמי)</button>`
+    : `
+      <label class="f">כתובת השרת (Apps Script /exec)</label><input class="in" id="url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" value="${esc(config.url)}" placeholder="https://script.google.com/macros/s/…/exec" style="direction:ltr">
+      <label class="f">קוד משפחתי <button class="link" id="showCode" type="button">הצגה</button></label><input class="in" id="code" type="password" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" style="direction:ltr">
+      <button class="btn block" id="conn" style="margin-top:10px">חיבור</button>
+      <p class="src">הקוד משמש פעם אחת: הטלפון מקבל מפתח אישי, והקוד לא נשמר בו.</p>`}
+    <div id="cres" class="src" style="margin-top:8px"></div>
+
+    <hr class="sep"><b>✦ היועץ</b>
+    <p class="src" style="margin:6px 0">${config.hasAi ? 'היועץ החכם פעיל (Gemini). יוצאים רק סיכומים לפי נושא, בלי שמות ובלי פירוט קניות.' : 'עונה מהמנוע המובנה. כדי להפעיל יועץ חכם בחינם: מפתח מ-Google AI Studio נשמר בשרת בשם GEMINI_API_KEY.'}</p>
+
     <hr class="sep"><b>התקנה במסך הבית</b>
     <button class="btn ghost block" id="howInstall" style="margin-top:8px">איך מוסיפים את הקופה למסך הבית</button>
     <hr class="sep"><b>כללי</b>
@@ -873,25 +864,59 @@ function openSettings() {
     <hr class="sep"><b>גיבוי</b>
     <div class="row" style="gap:8px;margin-top:8px"><button class="btn ghost block" id="exp">הורדת גיבוי</button><label class="btn ghost block" style="text-align:center">שחזור<input type="file" id="imp" accept=".json" hidden></label></div>
     <button class="btn danger block" id="reset" style="margin-top:10px">איפוס לנתוני הפתיחה</button>
-    <p class="src">הנתונים נשמרים בטלפון ובגיליון Google שלך בלבד. היועץ שולח ל-Claude רק את מה שהכלים מחזירים בכל שאלה.</p>`, (root) => {
+    <p class="src">הנתונים נשמרים בטלפון ובגיליון Google שלך בלבד. קובץ גיבוי שהורד אינו מוצפן – לשמור במקום בטוח.</p>`, (root) => {
     root.querySelectorAll('[data-me]').forEach((b) => (b.onclick = () => { config.me = b.dataset.me; saveConfig(); root.querySelectorAll('[data-me]').forEach((x) => x.classList.toggle('on', x === b)); renderSync(); }));
-    $('#conn', root).onclick = async () => {
+    const res = (t) => { $('#cres', root).textContent = t; };
+
+    // אבטחה
+    const pinOn = $('#pinOn', root); if (pinOn) pinOn.onclick = () => openPinSetup();
+    const pinCh = $('#pinChange', root); if (pinCh) pinCh.onclick = () => openPinSetup();
+    const pinOff = $('#pinOff', root); if (pinOff) pinOff.onclick = () => { if (confirm('לבטל את נעילת האפליקציה בטלפון הזה?')) { lock.disable(); toast('הנעילה בוטלה'); openSettings(); } };
+    root.querySelectorAll('[data-after]').forEach((b) => (b.onclick = () => { lock.setAfter(Number(b.dataset.after)); root.querySelectorAll('[data-after]').forEach((x) => x.classList.toggle('on', x === b)); }));
+    const bioRow = $('#bioRow', root);
+    if (bioRow) lock.bioSupported().then((ok) => {
+      if (!ok) { bioRow.innerHTML = '<p class="src">Face ID לא זמין בדפדפן הזה.</p>'; return; }
+      bioRow.innerHTML = lock.hasBio()
+        ? '<button class="btn ghost block" id="bioOff" style="margin-top:10px">ביטול Face ID</button>'
+        : '<button class="btn block" id="bioOn" style="margin-top:10px">הפעלת Face ID</button>';
+      const a = $('#bioOn', root); if (a) a.onclick = async () => { try { await lock.enableBio(config.me); toast('Face ID הופעל ✓'); openSettings(); } catch { toast('לא הצלחתי להפעיל Face ID'); } };
+      const b = $('#bioOff', root); if (b) b.onclick = () => { lock.disableBio(); openSettings(); };
+    });
+
+    // חיבור
+    const conn = $('#conn', root);
+    if (conn) conn.onclick = async () => {
       // מנקים רווחים ותווים נסתרים שהאייפון מוסיף בהעתקה
       const clean = (v) => v.replace(/[\s​-‏‪-‮⁠﻿]/g, '');
-      config.url = clean($('#url', root).value).replace(/^Https:/, 'https:');
-      config.code = clean($('#code', root).value);
-      saveConfig();
-      if (!config.url) { $('#cres', root).textContent = '✗ שדה "כתובת השרת" ריק'; return; }
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(config.url)) { $('#cres', root).textContent = '✗ הכתובת צריכה להתחיל ב-https://script.google.com/macros/s/ ולהיגמר ב-/exec'; return; }
-      if (!config.code) { $('#cres', root).textContent = '✗ שדה "קוד משפחתי" ריק'; return; }
-      $('#cres', root).textContent = 'בודק…';
-      try { const r = await api('ping'); config.hasAi = !!r.hasAi; saveConfig(); $('#cres', root).textContent = `מחובר ✓ ${r.hasAi ? '· יועץ Claude מובנה פעיל' : '· יועץ במצב חינמי (דרך Claude שלכם)'}`; await sync(); }
-      catch (e) { $('#cres', root).textContent = e.message === 'unauthorized' ? '✗ קוד משפחתי שגוי' : '✗ לא הצלחתי להתחבר: ' + e.message; }
+      const url = clean($('#url', root).value).replace(/^Https:/, 'https:');
+      const code = clean($('#code', root).value);
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) return res('✗ הכתובת צריכה להתחיל ב-https://script.google.com/macros/s/ ולהיגמר ב-/exec');
+      if (!code) return res('✗ שדה "קוד משפחתי" ריק');
+      config.url = url; saveConfig();
+      res('בודק…');
+      try { await registerDevice({ code, name: config.me }); res('מחובר ✓'); await sync(); openSettings(); }
+      catch (e) {
+        if (e.message === 'unknown_action') { config.code = code; saveConfig(); res('מחובר ✓ (השרת עוד בגרסה ישנה)'); await sync(); return; }
+        res({ unauthorized: '✗ קוד משפחתי שגוי', locked: '✗ יותר מדי ניסיונות. אפשר לנסות שוב בעוד שעה' }[e.message] || '✗ לא הצלחתי להתחבר: ' + e.message);
+      }
     };
+    const sc = $('#showCode', root); if (sc) sc.onclick = () => { const c = $('#code', root); c.type = c.type === 'password' ? 'text' : 'password'; };
+    const snow = $('#snow', root); if (snow) snow.onclick = () => sync().then(() => toast(syncInfo.status === 'ok' ? 'סונכרן ✓' : syncInfo.error));
     const inv = $('#invite', root); if (inv) inv.onclick = () => invitePartner();
+    const devs = $('#devs', root);
+    if (devs) api('devices').then((r) => {
+      devs.innerHTML = r.devices.sort((a, b) => b.seen - a.seen).map((d) => `<div class="row" style="justify-content:space-between;padding:8px 0">
+        <span><b>${esc(d.name || 'ללא שם')}</b> <span class="muted small">${esc(d.model)}${d.me ? ' · הטלפון הזה' : ''} · נראה ${ago(d.seen)}</span></span>
+        <button class="link" data-rev="${esc(d.id)}" data-self="${d.me ? 1 : ''}" style="color:var(--bad)">ניתוק</button></div>`).join('') || '<div class="muted small">אין</div>';
+      devs.querySelectorAll('[data-rev]').forEach((b) => (b.onclick = async () => {
+        const self = !!b.dataset.self;
+        if (!confirm(self ? 'לנתק את הטלפון הזה? הנתונים יימחקו ממנו (בגיליון הם נשארים).' : 'לנתק את הטלפון הזה? בפעם הבאה שיתחבר לאינטרנט – כל הנתונים יימחקו ממנו.')) return;
+        try { await api('revoke', { id: b.dataset.rev }); toast('נותק ✓'); if (self) { const { wipeDevice } = await import('./store.js'); wipeDevice(); } else openSettings(); }
+        catch (e) { toast('לא הצלחתי לנתק: ' + e.message); }
+      }));
+    }).catch((e) => { devs.innerHTML = `<div class="muted small">${e.message === 'unknown_action' ? 'השרת עוד בגרסה ישנה' : 'לא הצלחתי לטעון'}</div>`; });
+
     $('#howInstall', root).onclick = () => openInstallHelp(false);
-    $('#showCode', root).onclick = () => { const c = $('#code', root); c.type = c.type === 'password' ? 'text' : 'password'; };
-    $('#snow', root).onclick =() => sync().then(() => toast(syncInfo.status === 'ok' ? 'סונכרן ✓' : syncInfo.error));
     $('#gsave', root).onclick = () => { update((st) => { st.settings.floor = toAg($('#floor', root).value); st.settings.essential = toAg($('#ess', root).value); touch(st.settings); }); toast('נשמר'); };
     $('#exp', root).onclick = () => {
       const blob = new Blob([JSON.stringify(getState(), null, 1)], { type: 'application/json' });
@@ -905,6 +930,27 @@ function openSettings() {
   });
 }
 
+/** קביעת קוד נעילה: מקישים פעמיים. */
+function openPinSetup() {
+  openSheet(`<h3>קוד לנעילת האפליקציה</h3>
+    <p class="muted" style="margin-top:-4px">4 עד 6 ספרות. לא קוד שמשמש למשהו אחר (כמו כרטיס אשראי).</p>
+    <label class="f">קוד</label><input class="in" id="p1" type="password" inputmode="numeric" maxlength="6" autocomplete="off" style="direction:ltr;font-size:22px;letter-spacing:8px;text-align:center">
+    <label class="f">שוב, לאימות</label><input class="in" id="p2" type="password" inputmode="numeric" maxlength="6" autocomplete="off" style="direction:ltr;font-size:22px;letter-spacing:8px;text-align:center">
+    <div id="pres" class="src" style="margin-top:8px"></div>
+    <button class="btn block" id="psave" style="margin-top:10px">שמירה</button>`, (root) => {
+    $('#p1', root).focus();
+    $('#psave', root).onclick = async () => {
+      const a = $('#p1', root).value, b = $('#p2', root).value;
+      if (!/^\d{4,6}$/.test(a)) return ($('#pres', root).textContent = '✗ 4 עד 6 ספרות');
+      if (/^(\d)\1+$/.test(a) || '0123456789'.includes(a) || '9876543210'.includes(a)) return ($('#pres', root).textContent = '✗ קוד קל מדי לניחוש (כמו 1234 או 0000)');
+      if (a !== b) return ($('#pres', root).textContent = '✗ הקודים לא זהים');
+      await lock.setPin(a);
+      toast('הנעילה הופעלה ✓');
+      openSettings();
+    };
+  });
+}
+
 /* ---------------- הצטרפות בקישור אחד ---------------- */
 const b64e = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const b64d = (s) => JSON.parse(decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/')))));
@@ -914,10 +960,11 @@ const isStandalone = () => window.matchMedia('(display-mode: standalone)').match
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 let lastJoinLink = '';
 
-// קישור קצר: רק מזהה הפריסה + קוד + שם (כדי שוואטסאפ יזהה אותו כקישור לחיץ)
-function makeJoinLink(name) {
+// קישור קצר: מזהה הפריסה + הזמנה חד-פעמית (48 שעות) + שם. הקוד המשפחתי לא נשלח.
+async function makeJoinLink(name) {
   const dep = (config.url.match(/\/macros\/s\/([\w-]+)\/exec/) || [])[1];
-  return `${appUrl()}#j=${b64e({ d: dep, c: config.code, n: name })}`;
+  const r = await api('invite', { name });
+  return `${appUrl()}#j=${b64e({ d: dep, i: r.invite, n: name })}`;
 }
 
 async function joinFrom(text) {
@@ -925,62 +972,74 @@ async function joinFrom(text) {
   let d = null;
   try { d = m && b64d(m[1]); } catch { d = null; }
   if (d && d.d && !d.u) d.u = `https://script.google.com/macros/s/${d.d}/exec`;
-  if (!d || !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(d.u) || !d.c) { toast('הקישור לא תקין – בקשו קישור חדש'); return false; }
+  if (!d || !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(d.u) || !(d.i || d.c)) { toast('הקישור לא תקין – בקשו קישור חדש'); return false; }
   lastJoinLink = String(text).trim();
-  config.url = d.u; config.code = d.c;
+  // באייפון, ספארי והאייקון במסך הבית הם שני "טלפונים" נפרדים. ההזמנה חד-פעמית → משתמשים בה רק באייקון.
+  if (isIOS() && !isStandalone()) { openInstallHelp(true); return false; }
+  config.url = d.u;
   if (d.n) { config.me = d.n; config.meWanted = d.n; }
   saveConfig();
-  try { const r = await api('ping'); config.hasAi = !!r.hasAi; saveConfig(); }
-  catch (e) { toast(e.message === 'unauthorized' ? 'הקוד בקישור כבר לא בתוקף – בקשו קישור חדש' : 'אין חיבור – נסו שוב עוד רגע'); return false; }
+  try { await registerDevice(d.i ? { invite: d.i, name: d.n } : { code: d.c, name: d.n }); }
+  catch (e) {
+    if (e.message === 'unknown_action' && d.c) { config.code = d.c; saveConfig(); } // שרת ישן
+    else {
+      toast({ invite_expired: 'הקישור כבר נוצל או שפג תוקפו – בקשו קישור חדש', unauthorized: 'הקישור כבר לא בתוקף – בקשו קישור חדש', locked: 'יותר מדי ניסיונות – נסו שוב בעוד שעה' }[e.message] || 'אין חיבור – נסו שוב עוד רגע');
+      return false;
+    }
+  }
   toast(`מחובר${d.n === 'נעם' ? 'ת' : ''} ✓ טוען את הנתונים…`);
   await sync();
   render();
-  if (!isStandalone()) setTimeout(() => openInstallHelp(true), 800);
+  if (!isStandalone() && !isIOS()) setTimeout(() => openInstallHelp(false), 800);
+  if (!lock.enabled()) setTimeout(() => toast('מומלץ: הגדרות ← אבטחה ← הפעלת נעילה'), 4000);
   return true;
 }
 
-function invitePartner() {
+async function invitePartner() {
   const name = other();
-  const link = makeJoinLink(name);
+  let link;
+  try { link = await makeJoinLink(name); }
+  catch (e) { return toast(e.message === 'unknown_action' ? 'צריך קודם לעדכן את השרת' : 'לא הצלחתי ליצור הזמנה: ' + e.message); }
   // הקישור בשורה נפרדת בסוף, וגם כשדה url – כך וואטסאפ מציג אותו כקישור לחיץ
   const msg = `היי ${name} 💛 זו האפליקציה של הכסף של הבית ("הקופה").\n`
-    + `1. לחצי על הקישור למטה – הוא מחבר אותך לבד.\n`
+    + `1. לחצי על הקישור למטה.\n`
     + `2. באייפון: כפתור השיתוף ⬆ ← "הוספה למסך הבית".\n`
     + `3. פותחים מהאייקון ← "הדבקת קישור ההצטרפות".\n`
-    + `🔒 הקישור אישי, לא להעביר הלאה.`;
+    + `🔒 הקישור עובד פעם אחת בלבד ובתוקף ל-48 שעות.`;
   const full = `${msg}\n\n${link}`;
   openSheet(`<h3>שליחת קישור ל${esc(name)}</h3>
-    <p class="muted" style="margin-top:-4px">בוחרים איך לשלוח:</p>
+    <p class="muted" style="margin-top:-4px">קישור חד-פעמי, בתוקף ל-48 שעות. בוחרים איך לשלוח:</p>
     <a class="btn block" id="waSend" style="display:block;text-align:center;text-decoration:none;font-size:17px;padding:16px" href="https://wa.me/?text=${encodeURIComponent(full)}" target="_blank" rel="noopener">💬 שליחה בוואטסאפ</a>
     <button class="btn ghost block" id="shareSend" style="margin-top:10px">שיתוף בדרך אחרת</button>
     <button class="btn ghost block" id="copySend" style="margin-top:10px">📋 העתקת הקישור בלבד</button>
-    <p class="src" style="margin-top:12px">בוואטסאפ: בוחרים את ${esc(name)} ← שליחה. הקישור יופיע כחול ולחיץ.</p>`, (root) => {
+    <p class="src" style="margin-top:12px">אחרי ש${esc(name)} מתחבר${name === 'נעם' ? 'ת' : ''} – אפשר למחוק את ההודעה מוואטסאפ. הקישור כבר לא יעבוד.</p>`, (root) => {
     $('#shareSend', root).onclick = () => { if (navigator.share) navigator.share({ title: 'הקופה', text: msg, url: link }).catch(() => {}); else toast('השיתוף לא נתמך כאן – השתמשו בוואטסאפ או בהעתקה'); };
     $('#copySend', root).onclick = () => navigator.clipboard.writeText(link).then(() => toast('הקישור הועתק ✓ – הדביקו בוואטסאפ'), () => toast('לא הצלחתי להעתיק'));
   });
 }
 
-function openInstallHelp(justJoined) {
+function openInstallHelp(fromLink) {
   const ios = isIOS();
-  openSheet(`<h3>${justJoined ? 'מחובר ✓ עוד צעד אחד' : 'הוספה למסך הבית'}</h3>
+  openSheet(`<h3>${fromLink ? 'עוד רגע מחוברים' : 'הוספה למסך הבית'}</h3>
     <p class="muted" style="margin-top:-4px">כדי שהקופה תיפתח כמו אפליקציה, מאייקון במסך הבית:</p>
     ${ios ? `
-      ${justJoined ? `<div class="alert"><span class="ai">1</span><span>קודם: <button class="btn" id="copyJoin" style="padding:8px 12px">📋 העתקת הקישור</button><br><span class="small muted">נצטרך אותו עוד רגע, באייקון החדש.</span></span></div>` : ''}
-      <div class="alert"><span class="ai">${justJoined ? 2 : 1}</span><span>לוחצים על כפתור <b>השיתוף ⬆</b> בתחתית המסך של ספארי</span></div>
-      <div class="alert"><span class="ai">${justJoined ? 3 : 2}</span><span>גוללים ובוחרים <b>"הוספה למסך הבית"</b> ← <b>"הוספה"</b></span></div>
-      <div class="alert"><span class="ai">${justJoined ? 4 : 3}</span><span>פותחים את <b>"הקופה"</b> מהאייקון${justJoined ? ' ולוחצים <b>"הדבקת קישור ההצטרפות"</b>' : ''}. זהו!</span></div>`
+      ${fromLink ? `<div class="alert"><span class="ai">1</span><span>קודם: <button class="btn" id="copyJoin" style="padding:8px 12px">📋 העתקת הקישור</button><br><span class="small muted">נצטרך אותו עוד רגע, באייקון החדש.</span></span></div>` : ''}
+      <div class="alert"><span class="ai">${fromLink ? 2 : 1}</span><span>לוחצים על כפתור <b>השיתוף ⬆</b> בתחתית המסך של ספארי</span></div>
+      <div class="alert"><span class="ai">${fromLink ? 3 : 2}</span><span>גוללים ובוחרים <b>"הוספה למסך הבית"</b> ← <b>"הוספה"</b></span></div>
+      <div class="alert"><span class="ai">${fromLink ? 4 : 3}</span><span>פותחים את <b>"הקופה"</b> מהאייקון${fromLink ? ' ולוחצים <b>"הדבקת קישור ההצטרפות"</b>' : ''}. זהו!</span></div>`
     : `
       <div class="alert"><span class="ai">1</span><span>לוחצים על <b>⋮</b> (שלוש נקודות) למעלה בכרום</span></div>
       <div class="alert"><span class="ai">2</span><span>בוחרים <b>"התקנת אפליקציה"</b> או <b>"הוספה למסך הבית"</b></span></div>
       <div class="alert"><span class="ai">3</span><span>פותחים את <b>"הקופה"</b> מהאייקון – כבר מחובר. זהו!</span></div>`}
     <button class="btn ghost block" data-close style="margin-top:8px">הבנתי</button>`, (root) => {
     const c = $('#copyJoin', root);
-    if (c) c.onclick = () => navigator.clipboard.writeText(lastJoinLink || makeJoinLink(config.me)).then(() => toast('הועתק ✓'), () => toast('לא הצלחתי להעתיק – אפשר להעתיק מוואטסאפ'));
+    if (c) c.onclick = () => navigator.clipboard.writeText(lastJoinLink).then(() => toast('הועתק ✓'), () => toast('לא הצלחתי להעתיק – אפשר להעתיק מוואטסאפ'));
     root.querySelectorAll('[data-close]').forEach((el) => (el.onclick = closeSheet));
   });
 }
 
 /* ---------------- boot ---------------- */
+lock.init(); // קודם כול: מסך נעילה (אם הופעל)
 getState();
 onChange((s) => {
   if (config.meWanted && s.settings.names.includes(config.meWanted)) { config.me = config.meWanted; delete config.meWanted; saveConfig(); return; }
@@ -989,14 +1048,18 @@ onChange((s) => {
 function checkJoinHash() {
   if (!/^#(join|j)=/.test(location.hash)) return;
   const link = location.href;
-  history.replaceState(null, '', location.pathname); // הקוד לא נשאר בשורת הכתובת
+  history.replaceState(null, '', location.pathname); // ההזמנה לא נשארת בשורת הכתובת
   setTimeout(() => joinFrom(link), 300);
 }
 checkJoinHash();
 window.addEventListener('hashchange', checkJoinHash);
 if (!config.me) { config.me = getState().settings.names[0]; saveConfig(); }
 render();
-sync().catch(() => {});
+// טלפון שמחובר עדיין בקוד המשפחתי → מקבל מפתח אישי; ואז בודקים אם היועץ החכם פעיל
+upgradeToDevice()
+  .then(() => (connected() ? api('ping').then((r) => { if (config.hasAi !== !!r.hasAi) { config.hasAi = !!r.hasAi; saveConfig(); if (tab === 'advisor') render(); } }) : null))
+  .catch(() => {})
+  .finally(() => sync().catch(() => {}));
 window.addEventListener('online', () => sync().catch(() => {}));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync().catch(() => {}); refreshGoogle(); } });
 // "בזמן אמת": כל 2 דקות כשהאפליקציה פתוחה – מושכים שינויים של השני (בלי לכתוב אם אין חדש)

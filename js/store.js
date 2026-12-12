@@ -47,19 +47,51 @@ export function resetToSeed() { replaceState(makeSeedState()); }
 export const syncInfo = { status: 'local', error: '' };
 const setSync = (status, error = '') => { syncInfo.status = status; syncInfo.error = error; listeners.forEach((fn) => fn(state, 'sync')); };
 
+/** מחובר לשרת: יש כתובת ומפתח מכשיר (או קוד ישן שעוד לא הוחלף במפתח). */
+export const connected = () => !!(config.url && (config.device || config.code));
+export const deviceModel = () => (/iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'מחשב');
+
 async function call(action, extra = {}) {
-  if (!config.url || !config.code) throw new Error('not_configured');
+  if (!config.url || (action !== 'register' && !config.device && !config.code)) throw new Error('not_configured');
+  // אחרי ההרשמה הטלפון שולח רק את המפתח שלו. הקוד המשפחתי לא נשמר בטלפון.
+  const auth = action === 'register' ? {} : config.device ? { device: config.device } : { code: config.code };
   // text/plain כדי לא לעורר preflight של CORS מול Apps Script
   const res = await fetch(config.url, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action, code: config.code, ...extra }),
+    body: JSON.stringify({ action, ...auth, ...extra }),
   });
   const data = await res.json();
+  if (!data.ok && data.error === 'revoked') wipeDevice();
   if (!data.ok) throw Object.assign(new Error(data.error || 'error'), { data });
   return data;
 }
 export const api = call;
+
+/** רישום הטלפון בשרת: עם הזמנה חד-פעמית או עם הקוד המשפחתי. מחזיר את המפתח של הטלפון. */
+export async function registerDevice({ invite, code, name }) {
+  const r = await call('register', { invite, code, name: name || config.me, model: deviceModel() });
+  config.device = r.device;
+  config.hasAi = !!r.hasAi;
+  delete config.code; // הקוד המשפחתי לא נשאר בטלפון
+  saveConfig();
+  return r;
+}
+
+/** טלפון שעדיין מחובר בקוד הישן → מקבל מפתח משלו (פעם אחת, אוטומטית). */
+export async function upgradeToDevice() {
+  if (!config.url || config.device || !config.code) return;
+  try { await registerDevice({ code: config.code, name: config.me }); }
+  catch (e) { if (e.message === 'unauthorized') { delete config.code; saveConfig(); } } // שרת ישן (unknown_action) – ממשיכים בקוד עד שיתעדכן
+}
+
+/** הטלפון נותק מרחוק (אבד/נגנב) → מוחקים ממנו את כל הנתונים. הנתונים עצמם נשארים בגיליון. */
+export function wipeDevice() {
+  localStorage.removeItem(KEY);
+  localStorage.removeItem(CFG);
+  localStorage.removeItem('kupa.lock.v1');
+  location.replace(location.pathname);
+}
 
 /** מיזוג: לכל פריט לפי id – הגרסה החדשה יותר מנצחת. מחיקות נשמרות כ-deleted. */
 export function merge(local, remote) {
@@ -91,7 +123,7 @@ export function merge(local, remote) {
 
 let syncing = false;
 export async function sync() {
-  if (!config.url || !config.code) { setSync('local'); return; }
+  if (!connected()) { setSync('local'); return; }
   if (syncing) return;
   syncing = true;
   setSync('syncing');
@@ -124,7 +156,7 @@ export async function sync() {
     }
     throw new Error('conflict');
   } catch (e) {
-    setSync('error', e.message === 'unauthorized' ? 'קוד משפחתי שגוי' : (navigator.onLine ? e.message : 'אין אינטרנט – נשמר בטלפון'));
+    setSync('error', e.message === 'unauthorized' ? 'הטלפון לא מחובר – צריך הזמנה חדשה' : (navigator.onLine ? e.message : 'אין אינטרנט – נשמר בטלפון'));
   } finally {
     syncing = false;
   }
