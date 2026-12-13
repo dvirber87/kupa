@@ -14,7 +14,8 @@ const view = $('#view');
 let tab = 'home';
 let moneyMonth = thisMonth();
 let taskFilter = 'open';
-let agMode = 'day'; // day | week | month | tasks
+let agMode = 'week'; // day | week | month | tasks – נפתח על השבוע הנוכחי
+let agLateOpen = false; // תיבת "באיחור" מקופלת עד שפותחים
 let agDate = todayISO();
 let agWho = '';
 let agCat = '';
@@ -43,10 +44,12 @@ function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList
 function openSheet(html, onMount) {
   $('#sheetBody').innerHTML = html;
   $('#sheet').hidden = false;
+  $('.sheet-panel')?.scrollTo(0, 0);
+  document.body.classList.add('sheet-open'); // הדף שמאחור לא זז ולא "זולג"
   $('#sheet').querySelectorAll('[data-close]').forEach((el) => (el.onclick = closeSheet));
   onMount?.($('#sheetBody'));
 }
-function closeSheet() { $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; }
+function closeSheet() { $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; document.body.classList.remove('sheet-open'); }
 
 function renderSync() {
   const el = $('#syncStatus');
@@ -539,12 +542,24 @@ function agendaView(s) {
       <button class="ag-title" id="agToday"><b>${esc(title)}</b>${agDate !== todayISO() ? '<span class="src">חזרה להיום</span>' : ''}</button>
       <button class="icon-btn" data-step="1" aria-label="הבא">‹</button>
     </div>
-    <div class="chips" style="margin:10px 0 2px">${[['', 'כולם'], ...names.map((n) => [n, n])].map(([k, l]) => `<button class="chip ${agWho === k ? 'on' : ''}" data-who="${esc(k)}">${esc(l)}</button>`).join('')}</div>
-    <div class="chips ag-cats" style="margin:6px 0 2px">${[['', 'כל הנושאים'], ...ag.evCats(s).map((c) => [c, c])].map(([k, l]) => `<button class="chip ${agCat === k ? 'on' : ''}" data-cat="${esc(k)}">${esc(l)}</button>`).join('')}</div>
+    <div class="ag-filters">
+      <div class="ag-who">${[['', 'כולם', ''], ...names.map((n) => [n, n, ag.ownerCls(n, names)])].map(([k, l, c]) => `<button class="chip ${agWho === k ? 'on' : ''} ${c}" data-who="${esc(k)}">${c ? '<i></i>' : ''}${esc(l)}</button>`).join('')}</div>
+      <select class="in ag-catsel" id="agCatSel" aria-label="נושא">${[['', 'כל הנושאים'], ...ag.evCats(s).map((c) => [c, c])].map(([k, l]) => `<option value="${esc(k)}" ${agCat === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    </div>
     ${gNote}
+    ${ag.lateHTML(s, agWho, agLateOpen)}
     <div id="agBody">${agMode === 'day' ? ag.dayHTML(s, agDate, agWho, agCat) : agMode === 'week' ? ag.weekHTML(s, agDate, agWho, agCat) : ag.monthHTML(s, agDate, agWho, agCat)}</div>`}`;
   const body = $('#agBody');
   if (agMode === 'tasks') tasksView(s, body);
+  const late = $('#agLate');
+  if (late) late.ontoggle = () => { agLateOpen = late.open; const h = late.querySelector('.ag-late-h'); if (h) h.textContent = late.open ? 'סגירה' : 'פתיחה'; };
+  view.querySelectorAll('[data-tick]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); tickItem(b.dataset.tick); }));
+  view.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => openEvent(null, null, b.dataset.add)));
+  view.querySelectorAll('[data-jump]').forEach((b) => (b.onclick = () => {
+    const el = document.getElementById('ag-' + b.dataset.jump);
+    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 70, behavior: 'smooth' });
+  }));
+  const cs = $('#agCatSel'); if (cs) cs.onchange = () => { agCat = cs.value; render(); };
   view.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { agMode = b.dataset.mode; render(); }));
   view.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => {
     const n = Number(b.dataset.step);
@@ -553,12 +568,21 @@ function agendaView(s) {
   }));
   const tdy = $('#agToday'); if (tdy) tdy.onclick = () => { agDate = todayISO(); render(); };
   view.querySelectorAll('[data-who]').forEach((b) => (b.onclick = () => { agWho = b.dataset.who; render(); }));
-  view.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => { agCat = b.dataset.cat; render(); }));
   view.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => {
     if (agMode === 'month' && b.classList.contains('ag-cell') && b.dataset.day !== agDate) { agDate = b.dataset.day; return render(); }
     agDate = b.dataset.day; agMode = 'day'; render(); window.scrollTo({ top: 0 });
   }));
   view.querySelectorAll('[data-it]').forEach((b) => (b.onclick = () => openAgendaItem(b.dataset.it)));
+}
+
+/** סימון משימה או צעד כבוצע ישר מהלוז (בלי לפתוח חלון). */
+function tickItem(key) {
+  if (key[0] === 't') { toggleTask(key.slice(1)); return toast('בוצע ✓'); }
+  if (key[0] !== 's') return;
+  const k = key.slice(1); const at = k.lastIndexOf(':');
+  const gid = k.slice(0, at), sid = k.slice(at + 1);
+  update((st) => { const g = st.goals.find((y) => y.id === gid); const x = g && (g.steps || []).find((y) => y.id === sid); if (x) { x.done = true; touch(g); } });
+  toast('כל הכבוד ✓');
 }
 
 function openAgendaItem(key) {
@@ -588,19 +612,22 @@ function openGEvent(g) {
   const s = getState();
   const d1 = g.start.slice(0, 10), d2 = g.end.slice(0, 10);
   let cat = g.cat || '';
-  openSheet(`<h3>אירוע מיומן Google</h3>
-    ${g.owner ? `<div style="margin:-4px 0 6px"><span class="ag-pill ${ag.ownerCls(g.owner, s.settings.names)}"><i></i>${esc(g.owner)}</span></div>` : ''}
-    <label class="f">מה</label><input class="in" id="gt" value="${esc(g.title)}">
+  openSheet(`<div class="ev-head"><h3>עריכת אירוע</h3>${g.owner ? `<span class="ag-pill ${ag.ownerCls(g.owner, s.settings.names)}"><i></i>${esc(g.owner)}</span>` : ''}</div>
+    <input class="in ev-title" id="gt" value="${esc(g.title)}" aria-label="מה">
     <label class="f">נושא</label>${catPickHTML(s, cat)}
-    <div class="grid2"><div><label class="f">תאריך</label><input class="in" id="gd" type="date" value="${d1}"></div>
-      <div id="gdeBox" ${g.allDay ? '' : 'hidden'}><label class="f">עד תאריך</label><input class="in" id="gde" type="date" value="${d2 > d1 ? d2 : ''}"></div></div>
-    <div class="grid2"><div><label class="f">משעה</label><input class="in" id="gs" type="time" value="${g.allDay ? '' : g.start.slice(11)}"></div>
-      <div><label class="f">עד שעה</label><input class="in" id="ge" type="time" value="${g.allDay ? '' : g.end.slice(11)}"></div></div>
-    <p class="src" style="margin:4px 0 0">בלי שעה = כל היום.${g.rec ? ' <b>אירוע חוזר: השינוי יחול רק על המופע הזה.</b>' : ''}</p>
-    <label class="f">איפה</label><input class="in" id="gp" value="${esc(g.place || '')}">
-    <label class="f">הערה</label><textarea class="in" id="gn" rows="2">${esc(g.note || '')}</textarea>
+    <label class="f">מתי</label>
+    <div class="ev-when">
+      <input class="in" id="gd" type="date" value="${d1}" aria-label="תאריך">
+      <div class="ev-times"><input class="in" id="gs" type="time" value="${g.allDay ? '' : g.start.slice(11)}" aria-label="משעה"><span>עד</span><input class="in" id="ge" type="time" value="${g.allDay ? '' : g.end.slice(11)}" aria-label="עד שעה"></div>
+    </div>
+    <p class="src ev-hint">בלי שעה = כל היום.${g.rec ? ' <b>אירוע חוזר: השינוי יחול רק על המופע הזה.</b>' : ''}</p>
+    <details class="ev-more" ${g.place || g.note || (g.allDay && d2 > d1) ? 'open' : ''}><summary>עוד פרטים: מקום, הערה, כמה ימים</summary>
+      <div id="gdeBox" ${g.allDay ? '' : 'hidden'}><label class="f">עד תאריך (אירוע של כמה ימים)</label><input class="in" id="gde" type="date" value="${d2 > d1 ? d2 : ''}"></div>
+      <label class="f">איפה</label><input class="in" id="gp" value="${esc(g.place || '')}">
+      <label class="f">הערה</label><textarea class="in" id="gn" rows="2">${esc(g.note || '')}</textarea>
+    </details>
     <div id="gres" class="src" style="margin-top:8px"></div>
-    <div class="row" style="gap:8px;margin-top:10px"><button class="btn block" id="gsv">שמירה ביומן</button><button class="btn danger" id="gdl">מחיקה</button></div>
+    <div class="ev-actions"><button class="btn block" id="gsv">שמירה ביומן</button><button class="btn danger" id="gdl">מחיקה</button></div>
     <p class="src">נשמר ישירות ביומן Google${g.owner ? ' של ' + esc(g.owner) : ''} ומופיע בשני הטלפונים.</p>`, (root) => {
     bindCatPick(root, (v) => { cat = v; });
     $('#gs', root).oninput = (ev) => { $('#gdeBox', root).hidden = !!ev.target.value; };
@@ -625,33 +652,40 @@ function openGEvent(g) {
   });
 }
 
-function openEvent(id, occ) {
+function openEvent(id, occ, day) {
   const s = getState();
   const names = s.settings.names;
-  const e = id ? s.events.find((x) => x.id === id) : { title: '', date: agDate < todayISO() ? todayISO() : agDate, start: '', end: '', owner: config.me, place: '', note: '', repeat: '', until: '' };
+  const base = day || (agDate < todayISO() ? todayISO() : agDate);
+  const e = id ? s.events.find((x) => x.id === id) : { title: '', date: base, start: '', end: '', owner: config.me, place: '', note: '', repeat: '', until: '' };
   if (!e) return;
   const canG = connected();
   let owner = e.owner || config.me;
   let cat = e.cat || (!id && agCat) || '';
-  openSheet(`<h3>${id ? 'אירוע בלוז' : 'אירוע חדש בלוז'}</h3>
-    <label class="f">מה</label><input class="in" id="et" value="${esc(e.title)}" placeholder="למשל: הרצאה, משמרת, תור לרופא">
+  const more = !!(e.repeat || e.place || e.note);
+  openSheet(`<div class="ev-head"><h3>${id ? 'עריכת אירוע' : 'אירוע חדש'}</h3><span class="src">${ag.dayTitle(e.date)}</span></div>
+    <input class="in ev-title" id="et" value="${esc(e.title)}" placeholder="מה? (הרצאה, משמרת, תור…)" aria-label="מה">
     <label class="f">של מי</label>
-    <div class="seg" id="eo">${[...names, ag.BOTH].map((n) => `<button data-o="${esc(n)}" class="${n === owner ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>
+    <div class="ev-who" id="eo">${[...names, ag.BOTH].map((n) => `<button type="button" data-o="${esc(n)}" class="${ag.ownerCls(n, names)} ${n === owner ? 'on' : ''}"><i></i>${esc(n)}</button>`).join('')}</div>
     <label class="f">נושא</label>${catPickHTML(s, cat)}
-    <div class="grid2"><div><label class="f">תאריך</label><input class="in" id="ed" type="date" value="${e.date}"></div>
-      <div><label class="f">חוזר</label><select class="in" id="er"><option value="">פעם אחת</option><option value="weekly" ${e.repeat === 'weekly' ? 'selected' : ''}>כל שבוע</option></select></div></div>
-    <div class="grid2"><div><label class="f">משעה</label><input class="in" id="es" type="time" value="${e.start || ''}"></div>
-      <div><label class="f">עד שעה</label><input class="in" id="ee" type="time" value="${e.end || ''}"></div></div>
-    <p class="src" style="margin:4px 0 0">בלי שעה = כל היום (למשל מילואים, חופש).</p>
-    <div id="ub" ${e.repeat ? '' : 'hidden'}><label class="f">חוזר עד (לא חובה)</label><input class="in" id="eu" type="date" value="${e.until || ''}"></div>
-    <label class="f">איפה</label><input class="in" id="ep" value="${esc(e.place || '')}">
-    <label class="f">הערה</label><textarea class="in" id="en" rows="2">${esc(e.note || '')}</textarea>
-    ${!id && canG ? '<label class="f"><input type="checkbox" id="eg" checked> להוסיף גם ליומן Google (מופיע בווידג׳ט ובהתראות)</label>' : ''}
+    <label class="f">מתי</label>
+    <div class="ev-when">
+      <input class="in" id="ed" type="date" value="${e.date}" aria-label="תאריך">
+      <div class="ev-times"><input class="in" id="es" type="time" value="${e.start || ''}" aria-label="משעה"><span>עד</span><input class="in" id="ee" type="time" value="${e.end || ''}" aria-label="עד שעה"></div>
+    </div>
+    <p class="src ev-hint">בלי שעה = כל היום (למשל מילואים, חופש).</p>
+    <details class="ev-more" ${more ? 'open' : ''}><summary>עוד פרטים: חוזר כל שבוע, מקום, הערה</summary>
+      <label class="f">חוזר</label><select class="in" id="er"><option value="">פעם אחת</option><option value="weekly" ${e.repeat === 'weekly' ? 'selected' : ''}>כל שבוע</option></select>
+      <div id="ub" ${e.repeat ? '' : 'hidden'}><label class="f">חוזר עד (לא חובה)</label><input class="in" id="eu" type="date" value="${e.until || ''}"></div>
+      <label class="f">איפה</label><input class="in" id="ep" value="${esc(e.place || '')}">
+      <label class="f">הערה</label><textarea class="in" id="en" rows="2">${esc(e.note || '')}</textarea>
+    </details>
+    ${!id && canG ? '<label class="ev-check"><input type="checkbox" id="eg" checked> להוסיף גם ליומן Google (ווידג׳ט והתראות בטלפון)</label>' : ''}
     ${e.gid ? '<p class="src">✓ נמצא גם ביומן Google. שינוי כאן לא משנה שם – לעדכן גם ביומן.</p>' : ''}
-    <div class="row" style="gap:8px;margin-top:14px"><button class="btn block" id="esv">שמירה</button>${id ? '<button class="btn danger" id="edl">מחיקה</button>' : ''}</div>
+    <div class="ev-actions"><button class="btn block" id="esv">שמירה</button>${id ? '<button class="btn danger" id="edl">מחיקה</button>' : ''}</div>
     ${id && e.repeat && occ ? `<button class="btn ghost block" id="eskip" style="margin-top:8px">לבטל רק את ${fmtDate(occ)}</button>` : ''}
     ${id && e.by ? `<p class="src">עודכן לאחרונה ע"י ${esc(e.by)}</p>` : ''}`, (root) => {
     root.querySelectorAll('[data-o]').forEach((b) => (b.onclick = () => { owner = b.dataset.o; root.querySelectorAll('[data-o]').forEach((x) => x.classList.toggle('on', x === b)); }));
+    $('#ed', root).onchange = (ev) => { const h = root.querySelector('.ev-head .src'); if (h && ev.target.value) h.textContent = ag.dayTitle(ev.target.value); };
     bindCatPick(root, (v) => { cat = v; });
     $('#er', root).onchange = (ev) => { $('#ub', root).hidden = !ev.target.value; };
     $('#esv', root).onclick = () => {

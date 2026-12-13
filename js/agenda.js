@@ -104,34 +104,66 @@ export function freeTogether(items, iso) {
 }
 
 /* ---------------- תצוגות ---------------- */
+const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+/** פריט אחד: בלוק צבוע בצבע של מי שהאירוע שלו. */
 function row(it, names) {
   const check = it.kind === 'task' || it.kind === 'step';
-  const time = it.start ? `<b>${it.start}</b>${it.end ? `<span>${it.end}</span>` : ''}` : it.kind === 'task' ? '<b>משימה</b>' : it.kind === 'step' ? '<b>צעד</b>' : '<b>כל היום</b>';
+  const time = it.late ? `<b>${ddmm(it.date)}</b>` : it.start ? `<b>${it.start}</b>${it.end ? `<span>${it.end}</span>` : ''}` : it.kind === 'task' ? '<b>משימה</b>' : it.kind === 'step' ? '<b>צעד</b>' : '<b>כל היום</b>';
   const who = it.owner || '';
-  const src = it.kind === 'gcal' ? ' · יומן Google' : check ? (it.area ? ' · ' + esc(it.area) : '') : it.repeat === 'weekly' ? ' · כל שבוע 🔁' : '';
+  const src = it.kind === 'gcal' ? ' · Google' : check ? (it.area ? ' · ' + esc(it.area) : '') : it.repeat === 'weekly' ? ' · כל שבוע 🔁' : '';
   return `<button class="ag-row ${ownerCls(who, names)} ${it.done ? 'done' : ''}" data-it="${esc(it.key)}">
-    <span class="ag-time">${time}</span><span class="ag-bar"></span>
-    <span class="ag-main"><span class="t">${check ? (it.done ? '✓ ' : '☐ ') : ''}${esc(it.title)}</span>
+    <span class="ag-time">${time}</span>
+    <span class="ag-main"><span class="t">${check && !it.late ? (it.done ? '✓ ' : '☐ ') : ''}${esc(it.title)}</span>
     <span class="s">${it.cat ? `<span class="ag-cat">${esc(it.cat)}</span>` : ''}${esc(who)}${it.place ? ' · 📍' + esc(it.place) : ''}${src}</span></span></button>`;
 }
+
+/** משימות וצעדים שהתאריך שלהם עבר ולא סומנו. */
+export function lateItems(s, filter = '') {
+  const today = todayISO();
+  const out = [];
+  for (const t of s.tasks || []) {
+    if (t.deleted || t.done || !t.due || t.due >= today) continue;
+    out.push({ key: 't' + t.id, kind: 'task', title: t.title, date: t.due, owner: t.owner, area: t.area, late: true });
+  }
+  for (const g of s.goals || []) {
+    if (g.deleted) continue;
+    for (const st of g.steps || []) {
+      if (st.done || !st.date || st.date >= today) continue;
+      out.push({ key: 's' + g.id + ':' + st.id, kind: 'step', title: st.text, date: st.date, owner: g.owner || BOTH, area: '🎯 ' + g.name, late: true });
+    }
+  }
+  return out.filter(byOwner(filter)).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** תיבה מקופלת של מה שבאיחור. נפתחת בלחיצה; ✓ מסמן כבוצע בלי לפתוח. */
+export function lateHTML(s, filter, open) {
+  const names = s.settings.names;
+  const list = lateItems(s, filter);
+  if (!list.length) return '';
+  return `<details class="ag-late" id="agLate" ${open ? 'open' : ''}>
+    <summary><span class="ag-late-t">⏰ משימות באיחור</span><b class="ag-late-n">${list.length}</b><span class="ag-late-h">${open ? 'סגירה' : 'פתיחה'}</span></summary>
+    <div class="ag-list">${list.map((it) => `<div class="ag-lrow"><button class="ag-chk" data-tick="${esc(it.key)}" aria-label="סימון כבוצע"></button>${row(it, names)}</div>`).join('')}</div>
+  </details>`;
+}
+
+/** כפתור "פנוי – להוסיף" ליום ריק. */
+const emptyDay = (iso) => `<button class="ag-emptyday" data-add="${iso}">פנוי · לחיצה להוספת אירוע</button>`;
 
 export function dayHTML(s, iso, filter, cat = '') {
   const names = s.settings.names;
   const all = itemsInRange(s, iso, iso);
   const list = all.filter(pick(filter, cat));
   const today = todayISO();
-  const late = iso === today ? (s.tasks || []).filter((t) => !t.deleted && !t.done && t.due && t.due < today && byOwner(filter)(t)) : [];
   const allDay = list.filter((i) => !i.start);
   const timed = list.filter((i) => i.start);
   const free = freeTogether(all, iso);
-  const count = (n) => all.filter((i) => i.owner === n || i.owner === BOTH).length;
   return `
-    <div class="ag-sum">${names.map((n) => `<span class="ag-pill ${ownerCls(n, names)}"><i></i>${esc(n)}: ${count(n)}</span>`).join('')}</div>
-    ${iso >= today ? `<div class="ag-free">🤝 ${free.length ? `פנויים ביחד: <b>${free.slice(0, 3).join(' · ')}</b>` : 'אין חלון פנוי משותף של שעה היום'}</div>` : ''}
-    ${late.length ? `<div class="section-title">באיחור <span class="muted small">${late.length}</span></div><section class="card ag-list">${late.map((t) => row({ key: 't' + t.id, kind: 'task', title: t.title, owner: t.owner, area: t.area, ref: t.id }, names)).join('')}</section>` : ''}
-    ${allDay.length ? `<div class="section-title">היום</div><section class="card ag-list">${allDay.map((i) => row(i, names)).join('')}</section>` : ''}
-    ${timed.length ? `<div class="section-title">לפי שעות</div><section class="card ag-list">${timed.map((i) => row(i, names)).join('')}</section>` : ''}
-    ${!list.length && !late.length ? '<div class="empty">אין כלום בלוז ביום הזה.<br>לחצו + כדי להוסיף.</div>' : ''}`;
+    ${iso >= today ? `<div class="ag-free">🤝 ${free.length ? `פנויים ביחד: <b>${free.slice(0, 3).join(' · ')}</b>` : 'אין חלון פנוי משותף של שעה ביום הזה'}</div>` : ''}
+    <section class="card ag-day ${iso === today ? 'today' : ''}">
+      ${list.length ? `<div class="ag-list">${[...allDay, ...timed].map((i) => row(i, names)).join('')}</div>` : emptyDay(iso)}
+      ${list.length ? `<button class="ag-addline" data-add="${iso}">+ אירוע ביום הזה</button>` : ''}
+    </section>`;
 }
 
 /** שעות בשבוע לפי נושא ולפי אדם (רק אירועים עם שעה; "שנינו" נספר לשניהם). */
@@ -154,23 +186,27 @@ export function weekHours(items, names, who = '') {
     const parts = Object.entries(per[n]).sort((a, b) => b[1] - a[1]).map(([c, m]) => `${esc(c)} ${hrs(m)}`);
     return `<div class="ag-hours ${ownerCls(n, names)}"><i></i><b>${esc(n)}:</b> ${parts.join(' · ')}</div>`;
   });
-  return lines.length ? `<section class="card ag-week-sum"><div class="muted small" style="margin-bottom:6px">השבוע בשעות</div>${lines.join('')}</section>` : '';
+  return lines.length ? `<details class="card ag-week-sum"><summary>השבוע בשעות, לפי נושא</summary>${lines.join('')}</details>` : '';
 }
 
+/** שבוע: פס של 7 ימים למעלה, ואז כל יום בכרטיס משלו עם + להוספה. */
 export function weekHTML(s, iso, filter, cat = '') {
   const names = s.settings.names;
   const ws = weekStart(iso);
   const items = itemsInRange(s, ws, addDays(ws, 6)).filter(pick(filter, cat));
   const today = todayISO();
-  let html = weekHours(items, names, filter);
+  let strip = '', days = '';
   for (let i = 0; i < 7; i++) {
     const d = addDays(ws, i);
     const its = items.filter((x) => x.date === d);
-    html += `<section class="card ag-day ${d === today ? 'today' : ''}">
-      <button class="ag-dayhead" data-day="${d}"><b>${dayTitle(d)}</b><span class="muted small">${its.length ? its.length + ' ›' : '›'}</span></button>
-      ${its.length ? `<div class="ag-list">${its.map((x) => row(x, names)).join('')}</div>` : ''}</section>`;
+    const who = [...new Set(its.map((x) => ownerCls(x.owner, names)))].slice(0, 3);
+    strip += `<button class="ag-sd ${d === today ? 'today' : ''} ${d < today ? 'past' : ''}" data-jump="${d}"><span>${DOW[i]}</span><b>${+d.slice(8)}</b><span class="dots">${who.map((c) => `<i class="${c}"></i>`).join('')}</span></button>`;
+    days += `<section class="card ag-day ${d === today ? 'today' : ''} ${d < today ? 'past' : ''}" id="ag-${d}">
+      <div class="ag-dayhead"><button class="ag-dname" data-day="${d}"><b>${dayTitle(d)}</b>${d === today ? '<span class="ag-now">היום</span>' : ''}</button>
+        <button class="ag-add" data-add="${d}" aria-label="הוספת אירוע ב${dayTitle(d)}">+</button></div>
+      ${its.length ? `<div class="ag-list">${its.map((x) => row(x, names)).join('')}</div>` : emptyDay(d)}</section>`;
   }
-  return html;
+  return `<div class="ag-strip">${strip}</div>${days}${weekHours(items, names, filter)}`;
 }
 
 export function monthHTML(s, iso, filter, cat = '') {
@@ -193,8 +229,8 @@ export function monthHTML(s, iso, filter, cat = '') {
       <div class="ag-grid">${DOW.map((d) => `<span class="ag-dow">${d}</span>`).join('')}${cells}</div>
       <div class="legend" style="margin-top:8px">${names.map((n) => `<span><i class="${ownerCls(n, names)}"></i>${esc(n)}</span>`).join('')}<span><i class="o0"></i>${BOTH}</span><span><i class="o0 sq"></i>משימה</span></div>
     </section>
-    <div class="section-title">${dayTitle(iso)} <button class="link" data-day="${iso}">ליום ›</button></div>
-    <section class="card ag-list">${sel.map((x) => row(x, names)).join('') || '<div class="empty" style="padding:14px">אין כלום ביום הזה</div>'}</section>`;
+    <div class="section-title ag-seltitle"><span>${dayTitle(iso)}</span><button class="link" data-day="${iso}">ליום ›</button></div>
+    <section class="card ag-day">${sel.length ? `<div class="ag-list">${sel.map((x) => row(x, names)).join('')}</div><button class="ag-addline" data-add="${iso}">+ אירוע ביום הזה</button>` : emptyDay(iso)}</section>`;
 }
 
 /** מה מחכה היום – לכרטיס במסך הבית. */
