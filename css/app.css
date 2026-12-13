@@ -537,3 +537,14 @@ body.is-covered #view,body.is-covered .tabbar,body.is-covered #sheet{visibility:
 .step-add .in { padding: 8px; min-width: 0; }
 .next-goal { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: right; cursor: pointer; color: var(--ink); font: inherit; }
 .ng-t { font-size: 16px; font-weight: 600; }
+
+/* ---------- צבעי הנבט (כמו הסמל): כתום לפעולות, ירוק ל"טוב" ---------- */
+:root { --gold: #E06C00; --gold2: #E06C00; --gold-t: #F08A00; --ok: #639922; --warn: #D4A017;
+  --tint-ok: rgba(99, 153, 34, 0.16); --tint-mid: rgba(212, 160, 23, 0.16); }
+:root[data-theme='light'] { --gold: #E06C00; --gold2: #E06C00; --gold-t: #A84D08; --ok: #4C8A17; --warn: #A87C00;
+  --tint-ok: rgba(76, 138, 23, 0.12); --tint-mid: rgba(168, 124, 0, 0.12); }
+.link, .btn.ghost, .icon-btn, .tabbar button.active, .gold-t, .msg.ai b, .msg.ai strong, .ag-day.today .ag-dayhead b, .ag-cell.today .n { color: var(--gold-t); }
+.fab, :root[data-theme='light'] .fab { box-shadow: 0 4px 14px rgba(224, 108, 0, 0.3); }
+.ag-cat { background: rgba(224, 108, 0, 0.12); color: var(--gold-t); }
+.ag-cell.sel { background: rgba(224, 108, 0, 0.1); }
+.btn.ghost, :root[data-theme='light'] .btn.ghost { background: var(--fill); color: var(--gold-t); }
