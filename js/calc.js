@@ -217,7 +217,7 @@ export function jars(s) {
   const target = (s.settings.essential || 0) * 6;
   const cushion = s.accounts.cushion.balance;
   out.push({ id: 'cushion', name: 'חירום', amount: cushion, target, pct: target ? Math.min(1, cushion / target) : 0, sub: `${coverMonths(s).toFixed(1)} חודשים` });
-  for (const g of s.goals.filter((x) => !x.deleted && x.target > 0).sort((a, b) => a.priority - b.priority).slice(0, 2)) {
+  for (const g of s.goals.filter((x) => !x.deleted && x.kind !== 'life' && x.target > 0).sort((a, b) => a.priority - b.priority).slice(0, 2)) {
     out.push({ id: g.id, name: g.name.replace(/ לפני הלידה| ללידה/, '').replace('הכנה', 'לידה'), amount: g.saved, target: g.target, pct: Math.min(1, g.saved / g.target), sub: `${nis(g.saved)} מתוך ${nis(g.target)}` });
   }
   return out;

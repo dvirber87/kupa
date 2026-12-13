@@ -6,6 +6,7 @@ import { ask, QUICK } from './advisor.js';
 import * as lock from './lock.js';
 import { cushionChart } from './charts.js';
 import * as ag from './agenda.js';
+import * as goals from './goals.js';
 import { nis, money, toAg, todayISO, thisMonth, monthKey, addMonths, monthName, fmtDate, daysUntil, uid, esc, sum, clamp } from './util.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -18,6 +19,7 @@ let agDate = todayISO();
 let agWho = '';
 let agCat = '';
 let sandbox = null; // תרחיש "מה אם" שלא נשמר
+let futMode = 'goals'; // goals | plan
 
 /* ---------------- shell ---------------- */
 // ברירת המחדל: בהיר ורגוע. מי שבחר בעצמו מצב כהה – נשאר בכהה.
@@ -98,6 +100,7 @@ function home(s) {
   const paceTxt = { good: 'בקצב טוב החודש', close: 'קצת מעל הקצב – כדאי להאט מעט', fast: 'מהר מהקצב – כדאי לעצור קניות לא הכרחיות', over: 'התקציב השוטף לחודש נגמר' }[pace.status];
   const tone = pace.status === 'good' ? 'ok' : pace.status === 'close' ? 'mid' : 'low';
   const others = Math.min(4, tips.length - 1);
+  const ns = goals.nextStep(s);
 
   view.innerHTML = `
     <div class="hello"><div>${hello}${config.me ? `, ${esc(config.me)}` : ''}</div><span>${fmtDate(todayISO())}</span></div>
@@ -110,12 +113,14 @@ function home(s) {
       ${streak >= 2 ? `<div class="streak">${streak} ימים ברצף בתוך הקצב</div>` : ''}
     </section>
 
-    <div class="sec-h"><span>הצנצנות שלנו</span><button class="link" data-act="future">הכול ›</button></div>
+    <div class="sec-h"><span>הצנצנות שלנו</span><button class="link" data-act="goals">כל המטרות ›</button></div>
     <section class="jars">
       ${jars.map((j) => `<button class="jar-c" data-jar="${j.id}">
         <div class="jar" aria-hidden="true"><span style="height:${Math.max(4, Math.round(j.pct * 100))}%;width:${Math.max(2, Math.round(j.pct * 100))}%"></span></div>
         <b>${esc(j.name)}</b><small>${Math.round(j.pct * 100)}%</small><small class="muted">${esc(j.sub)}</small></button>`).join('')}
     </section>
+
+    ${ns ? `<button class="card next-goal" id="nextGoal"><span class="muted small">הצעד הבא</span><span class="ng-t">${ns.goal.icon || '🎯'} ${esc(ns.step.text)}</span><span class="muted small">${esc(ns.goal.name)}${ns.step.date ? ' · ' + fmtDate(ns.step.date) : ''} ›</span></button>` : ''}
 
     ${focus ? `<section class="card focus" data-cat="${focus.cat.id}" role="button">
       <div class="row"><span class="muted small">המיקוד השבוע</span><span class="muted small">${focus.left >= 0 ? `נשאר ${nis(focus.left)}` : `עברנו ב-${nis(-focus.left)}`}</span></div>
@@ -138,7 +143,8 @@ function home(s) {
     </div>
   `;
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); act(b.dataset.act); }));
-  view.querySelectorAll('[data-jar]').forEach((b) => (b.onclick = () => (b.dataset.jar === 'cushion' ? go('future') : openGoal(b.dataset.jar))));
+  view.querySelectorAll('[data-jar]').forEach((b) => (b.onclick = () => (b.dataset.jar === 'cushion' ? ((futMode = 'plan'), go('future')) : openGoal(b.dataset.jar))));
+  const ng = $('#nextGoal'); if (ng) ng.onclick = () => openGoal(ns.goal.id);
   const fc = view.querySelector('.focus'); if (fc) fc.onclick = () => openTxList({ cat: fc.dataset.cat, month: thisMonth() });
   $('#agBrief').onclick = () => { agMode = 'day'; agDate = todayISO(); go('agenda'); };
   refreshGoogle();
@@ -195,6 +201,7 @@ function act(what, extra) {
   if (what === 'decision') return openDecision();
   if (what === 'tx') return openTxList({ id: extra?.id });
   if (what === 'tasks') { agMode = 'tasks'; return go('agenda'); }
+  if (what === 'goals') { futMode = 'goals'; return go('future'); }
   if (['home', 'money', 'agenda', 'future', 'advisor'].includes(what)) return go(what);
 }
 
@@ -390,7 +397,8 @@ function openImport() {
       <li>מקס: פירוט עסקאות ← ייצוא ל-Excel (מתחילת השנה)</li>
       <li>לבחור את שני הקבצים יחד ↓</li>
     </ol>
-    <label class="btn block" style="display:block;text-align:center">בחירת קבצים<input type="file" id="files" multiple accept=".xls,.xlsx,.csv,.html,.htm" hidden></label>
+    <label class="btn block" style="display:block;text-align:center">בחירת קבצים<input type="file" id="files" multiple hidden></label>
+    <p class="src">באייפון: "בחירת קבצים" ← "עיון" ← "הורדות". לא רואים את הקובץ? באפליקציית הבנק ב"שיתוף" לבחור "שמירה בקבצים".</p>
     <div id="rep" style="margin-top:14px"></div>
     <p class="src">הקבצים נקראים בתוך הטלפון בלבד. מספרי חשבון וכרטיס מוסתרים ולא נשמרים. ייבוא חוזר של אותו קובץ לא יוצר כפילויות.</p>`, (root) => {
     $('#files', root).onchange = async (e) => {
@@ -555,6 +563,7 @@ function agendaView(s) {
 
 function openAgendaItem(key) {
   if (key[0] === 't') return openTask(key.slice(1));
+  if (key[0] === 's') return openStep(key);
   const at = key.lastIndexOf('@'); // מזהי Google כוללים @ בעצמם
   const id = key.slice(0, at); const day = key.slice(at + 1);
   if (key[0] === 'e') return openEvent(id, day);
@@ -706,25 +715,15 @@ function openTask(id) {
 
 /* ---------------- FUTURE ---------------- */
 function future(s) {
+  if (futMode === 'goals') return goalsView(s);
   const sc = sandbox || s.scenario;
   const base = calc.forecast(s);
   const f = sandbox ? calc.forecast(s, sandbox) : base;
-  const goals = s.goals.filter((g) => !g.deleted).sort((a, b) => a.priority - b.priority);
   const monthsOpts = (sel) => { const out = []; for (let m = thisMonth(); m <= calc.horizonEnd(s); m = addMonths(m, 1)) out.push(`<option value="${m}" ${m === sel ? 'selected' : ''}>${monthName(m)}</option>`); return out.join(''); };
   const slider = (key, label, max, step) => `<label class="f">${label}: <b class="money" id="v_${key}">${nis(sc[key])}</b></label><input type="range" data-s="${key}" min="0" max="${max}" step="${step}" value="${Math.round(sc[key] / 100)}">`;
   const cover = calc.coverMonths(s);
 
-  view.innerHTML = `
-    <div class="section-title" style="margin-top:4px">מטרות</div>
-    ${goals.map((g) => {
-      const p = g.target ? clamp(g.saved / g.target, 0, 1) : 0;
-      return `<section class="card" data-goal="${g.id}" style="cursor:pointer"><div class="row">
-        <div class="ring" style="--p:${Math.round(p * 100)}"><div>${g.icon}</div></div>
-        <div style="flex:1"><div style="font-weight:700">${g.priority}. ${esc(g.name)}</div>
-        <div class="muted small">${g.target ? `${money(g.saved)} מתוך ${money(g.target)} · ` : 'חסר סכום יעד · '}עד ${monthName(g.due)}</div>
-        <div class="src">${esc(g.note || '')}</div></div></div></section>`;
-    }).join('')}
-
+  view.innerHTML = `${futSeg()}
     <div class="section-title">כמה יהיה בחיסכון לחירום עד ${monthName(calc.horizonEnd(s))} ${sandbox ? '<span class="tag warn">מה-אם (לא נשמר)</span>' : ''}</div>
     <section class="card">
       <div class="grid2" style="margin-bottom:10px">
@@ -773,7 +772,7 @@ function future(s) {
   view.querySelectorAll('[data-sel]').forEach((r) => (r.onchange = () => setSand(r.dataset.sel, r.value)));
   view.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => setSand('noamMode', b.dataset.n)));
   view.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => setSand('variableMode', b.dataset.v)));
-  view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
+  bindFutSeg();
   const keep = $('#keep'); if (keep) keep.onclick = () => { const sb = sandbox; sandbox = null; update((st) => { Object.assign(st.scenario, sb); touch(st.scenario); }); toast('התוכנית עודכנה'); };
   const undo = $('#undo'); if (undo) undo.onclick = () => { sandbox = null; render(); };
   $('#fcTable').onclick = () => openForecastTable(f);
@@ -799,20 +798,145 @@ function openForecastTable(f) {
   });
 }
 
+/* ---------------- GOALS ---------------- */
+const futSeg = () => `<div class="seg fut-seg"><button data-f="goals" class="${futMode === 'goals' ? 'on' : ''}">מטרות</button><button data-f="plan" class="${futMode === 'plan' ? 'on' : ''}">תחזית ומה-אם</button></div>`;
+const bindFutSeg = () => view.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { futMode = b.dataset.f; render(); window.scrollTo({ top: 0, behavior: 'instant' }); }));
+const goalSub = (g) => {
+  const st = goals.steps(g);
+  if (goals.isLife(g)) return st.length ? `${st.filter((x) => x.done).length} מתוך ${st.length} צעדים` : 'עוד אין צעדים';
+  return g.target ? `${money(g.saved)} מתוך ${money(g.target)}` : 'חסר סכום יעד';
+};
+
+function goalsView(s) {
+  const list = goals.live(s);
+  view.innerHTML = `${futSeg()}
+    ${list.map((g, i) => {
+      const p = Math.round(goals.progress(g) * 100);
+      const nx = goals.nextOf(g);
+      return `<section class="card goal" data-goal="${g.id}" role="button">
+        <div class="ring" style="--p:${p}"><div>${g.icon || '🎯'}</div></div>
+        <div class="goal-main"><div class="goal-t">${esc(g.name)}</div>
+          <div class="muted small">${goalSub(g)}${g.due ? ' · עד ' + monthName(g.due) : ''}</div>
+          ${nx ? `<div class="goal-next">הבא: ${esc(nx.text)}${nx.date ? ' · ' + fmtDate(nx.date) : ''}</div>` : ''}
+          <div class="goal-tags"><span class="tag">${goals.isLife(g) ? 'חיים' : 'כסף'}</span><span class="tag">${esc(g.owner || ag.BOTH)}</span><b>${p}%</b></div></div>
+        <div class="goal-move"><button data-up="${g.id}" ${i === 0 ? 'disabled' : ''} aria-label="להעלות בעדיפות">▲</button><button data-down="${g.id}" ${i === list.length - 1 ? 'disabled' : ''} aria-label="להוריד בעדיפות">▼</button></div>
+      </section>`;
+    }).join('') || '<div class="empty">עוד אין מטרות.</div>'}
+    <button class="btn block" id="gAdd" style="margin-top:6px">+ מטרה חדשה</button>
+    <p class="src">הסדר כאן הוא סדר העדיפות (▲▼). מטרת כסף מתקדמת לפי מה שכבר בצד, ומטרת חיים לפי הצעדים שסומנו. צעד עם תאריך מופיע גם בלוז.</p>`;
+  bindFutSeg();
+  view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
+  view.querySelectorAll('[data-up],[data-down]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); moveGoal(b.dataset.up || b.dataset.down, b.dataset.up ? -1 : 1); }));
+  $('#gAdd').onclick = () => openGoalEdit(null);
+}
+
+function moveGoal(id, dir) {
+  update((st) => {
+    const list = goals.live(st);
+    const i = list.findIndex((g) => g.id === id); const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    list.forEach((g, k) => { if (g.priority !== k + 1) { g.priority = k + 1; touch(g); } });
+  });
+}
+
+/** כרטיס מטרה: התקדמות + רשימת הצעדים (סימון והוספה נשמרים מיד). */
 function openGoal(id) {
-  const s = getState();
-  const g = s.goals.find((x) => x.id === id);
-  openSheet(`<h3>${g.icon} ${esc(g.name)}</h3>
-    <div class="grid2"><div><label class="f">יעד (₪)</label><input class="in" id="gt" inputmode="numeric" value="${Math.round(g.target / 100)}"></div>
-    <div><label class="f">כבר בצד (₪)</label><input class="in" id="gs" inputmode="numeric" value="${Math.round(g.saved / 100)}"></div></div>
-    <label class="f">עד חודש</label><input class="in" id="gd" type="month" value="${g.due}">
-    <label class="f">הערה</label><textarea class="in" id="gn" rows="3">${esc(g.note || '')}</textarea>
-    <button class="btn block" id="gsv" style="margin-top:14px">שמירה</button>`, (root) => {
-    $('#gsv', root).onclick = () => {
-      update((st) => { const x = st.goals.find((y) => y.id === id); Object.assign(x, { target: toAg($('#gt', root).value), saved: toAg($('#gs', root).value), due: $('#gd', root).value, note: $('#gn', root).value }); touch(x);
-        if (id === 'g_car') { st.scenario.carExtra = x.target; touch(st.scenario); } });
-      closeSheet(); toast('נשמר');
+  const g = getState().goals.find((x) => x.id === id);
+  if (!g) return;
+  const list = goals.steps(g);
+  const p = Math.round(goals.progress(g) * 100);
+  openSheet(`<div class="goal-head"><div class="ring" style="--p:${p}"><div>${g.icon || '🎯'}</div></div><div><h3 style="margin:0">${esc(g.name)}</h3>
+      <div class="muted small">${goals.isLife(g) ? 'מטרת חיים' : 'מטרת כסף'} · ${esc(g.owner || ag.BOTH)}${g.due ? ' · עד ' + monthName(g.due) : ''} · ${p}%</div></div></div>
+    ${!goals.isLife(g) ? `<div class="muted" style="margin:10px 0">${g.target ? `${money(g.saved)} מתוך ${money(g.target)} · חסר ${money(Math.max(0, g.target - g.saved))}` : 'חסר סכום יעד – אפשר להוסיף בעריכה'}</div>` : ''}
+    ${g.note ? `<p class="src">${esc(g.note)}</p>` : ''}
+    <div class="section-title">צעדים</div>
+    <section class="card steps">${list.map((x) => `<div class="step-row ${x.done ? 'done' : ''}">
+        <button class="chk" data-tick="${x.id}" aria-label="${x.done ? 'ביטול סימון' : 'סימון כבוצע'}">${x.done ? '✓' : ''}</button>
+        <span class="st-t">${esc(x.text)}${x.date ? `<small>${fmtDate(x.date)} · בלוז</small>` : ''}</span>
+        <button class="st-x" data-del="${x.id}" aria-label="מחיקת הצעד">✕</button></div>`).join('') || '<div class="muted small" style="padding:8px 0">עוד אין צעדים. מה הדבר הראשון שצריך לעשות?</div>'}
+      <div class="step-add"><input class="in" id="stT" placeholder="צעד חדש"><input class="in" id="stD" type="date" aria-label="תאריך (לא חובה)"><button class="btn" id="stA">הוספה</button></div>
+    </section>
+    <p class="src">תאריך לצעד הוא לא חובה. צעד עם תאריך מופיע בלוז, וסימון שם מסמן גם כאן.</p>
+    <button class="btn ghost block" id="gEd" style="margin-top:10px">עריכת המטרה</button>`, (root) => {
+    const change = (fn) => { update((st) => { const x = st.goals.find((y) => y.id === id); x.steps = x.steps || []; fn(x); touch(x); }); openGoal(id); };
+    root.querySelectorAll('[data-tick]').forEach((b) => (b.onclick = () => change((x) => { const k = x.steps.find((y) => y.id === b.dataset.tick); if (k) k.done = !k.done; })));
+    root.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => change((x) => { x.steps = x.steps.filter((y) => y.id !== b.dataset.del); })));
+    $('#stA', root).onclick = () => {
+      const text = $('#stT', root).value.trim(); if (!text) return toast('מה הצעד?');
+      const date = $('#stD', root).value;
+      change((x) => x.steps.push({ id: uid(), text, done: false, ...(date ? { date } : {}) }));
     };
+    $('#stT', root).onkeydown = (e) => { if (e.key === 'Enter') $('#stA', root).click(); };
+    $('#gEd', root).onclick = () => openGoalEdit(id);
+  });
+}
+
+const GOAL_ICONS = ['🎯', '🚗', '🍼', '✈️', '🏡', '💼', '🎓', '📚', '💪', '❤️', '💄', '🧘'];
+
+function openGoalEdit(id) {
+  const s = getState();
+  const g = id ? s.goals.find((x) => x.id === id) : { name: '', icon: '🎯', kind: 'life', owner: ag.BOTH, due: '', note: '', target: 0, saved: 0 };
+  let kind = g.kind || 'money', owner = g.owner || ag.BOTH, icon = g.icon || '🎯';
+  const owners = [...s.settings.names, ag.BOTH];
+  const amt = (sel, root) => toAg(String($(sel, root).value).replace(/[,₪\s]/g, ''));
+  openSheet(`<h3>${id ? 'עריכת מטרה' : 'מטרה חדשה'}</h3>
+    <label class="f">שם</label><input class="in" id="gN" value="${esc(g.name)}" placeholder="למשל: לסיים את התואר">
+    <label class="f">סמל</label><div class="chips" id="gI">${[...new Set([icon, ...GOAL_ICONS])].map((c) => `<button type="button" class="chip" data-i="${c}" ${c === icon ? 'aria-pressed="true"' : ''}>${c}</button>`).join('')}</div>
+    <label class="f">סוג</label><div class="seg" id="gK"><button type="button" data-k="money" class="${kind === 'money' ? 'on' : ''}">כסף</button><button type="button" data-k="life" class="${kind === 'life' ? 'on' : ''}">חיים</button></div>
+    <label class="f">של מי</label><div class="seg" id="gO">${owners.map((o) => `<button type="button" data-o="${esc(o)}" class="${o === owner ? 'on' : ''}">${esc(o)}</button>`).join('')}</div>
+    <div id="gMoney" ${kind === 'money' ? '' : 'hidden'}><div class="grid2"><div><label class="f">יעד (₪)</label><input class="in" id="gt" inputmode="numeric" value="${Math.round((g.target || 0) / 100)}"></div>
+      <div><label class="f">כבר בצד (₪)</label><input class="in" id="gs" inputmode="numeric" value="${Math.round((g.saved || 0) / 100)}"></div></div></div>
+    <label class="f">עד חודש</label><input class="in" id="gd" type="month" value="${g.due || ''}">
+    <label class="f">הערה</label><textarea class="in" id="gn" rows="3">${esc(g.note || '')}</textarea>
+    <div class="row" style="gap:8px;margin-top:14px"><button class="btn block" id="gsv">שמירה</button>${id ? '<button class="btn danger" id="gdel">מחיקה</button>' : ''}</div>`, (root) => {
+    const pick = (sel, attr, set) => {
+      const bs = root.querySelectorAll(`${sel} [data-${attr}]`);
+      bs.forEach((b) => (b.onclick = () => { set(b.dataset[attr]); bs.forEach((x) => x.classList.toggle('on', x === b)); }));
+    };
+    root.querySelector(`#gI [aria-pressed]`)?.classList.add('on');
+    pick('#gI', 'i', (v) => (icon = v));
+    pick('#gK', 'k', (v) => { kind = v; $('#gMoney', root).hidden = v !== 'money'; });
+    pick('#gO', 'o', (v) => (owner = v));
+    $('#gsv', root).onclick = () => {
+      const name = $('#gN', root).value.trim(); if (!name) return toast('חסר שם למטרה');
+      const data = { name, icon, kind, owner, due: $('#gd', root).value, note: $('#gn', root).value.trim() };
+      if (kind === 'money') Object.assign(data, { target: amt('#gt', root), saved: amt('#gs', root) });
+      let gid = id;
+      update((st) => {
+        if (id) {
+          const x = st.goals.find((y) => y.id === id); Object.assign(x, data); touch(x);
+          if (id === 'g_car' && kind === 'money') { st.scenario.carExtra = x.target; touch(st.scenario); }
+        } else {
+          gid = 'g' + uid();
+          st.goals.push(touch({ id: gid, priority: goals.live(st).length + 1, target: 0, saved: 0, steps: [], ...data }));
+        }
+      });
+      toast('נשמר'); openGoal(gid);
+    };
+    if (id) $('#gdel', root).onclick = () => {
+      if (!confirm(`למחוק את המטרה "${g.name}"?`)) return;
+      update((st) => { const x = st.goals.find((y) => y.id === id); x.deleted = true; touch(x); });
+      closeSheet(); toast('המטרה נמחקה');
+    };
+  });
+}
+
+/** צעד של מטרה שנלחץ בלוז. */
+function openStep(key) {
+  const k = key.slice(1); const at = k.lastIndexOf(':');
+  const gid = k.slice(0, at), sid = k.slice(at + 1);
+  const g = getState().goals.find((x) => x.id === gid);
+  const step = g && goals.steps(g).find((x) => x.id === sid);
+  if (!step) return;
+  openSheet(`<h3>${g.icon || '🎯'} ${esc(step.text)}</h3>
+    <p class="muted" style="margin-top:-4px">צעד במטרה "${esc(g.name)}"${step.date ? ' · ' + fmtDate(step.date) : ''}</p>
+    <div class="row" style="gap:8px;margin-top:12px"><button class="btn block" id="sTick">${step.done ? 'ביטול הסימון' : '✓ בוצע'}</button><button class="btn ghost" id="sGo">למטרה ›</button></div>`, (root) => {
+    $('#sTick', root).onclick = () => {
+      update((st) => { const x = st.goals.find((y) => y.id === gid); const s2 = x.steps.find((y) => y.id === sid); s2.done = !s2.done; touch(x); });
+      closeSheet(); toast(step.done ? 'הסימון בוטל' : 'כל הכבוד ✓');
+    };
+    $('#sGo', root).onclick = () => openGoal(gid);
   });
 }
 
@@ -918,7 +1042,7 @@ function openSettings() {
     <div><label class="f">הוצאה חיונית לחודש</label><input class="in" id="ess" inputmode="numeric" value="${s.settings.essential / 100}"></div></div>
     <button class="btn ghost block" id="gsave" style="margin-top:10px">שמירת כללי</button>
     <hr class="sep"><b>גיבוי</b>
-    <div class="row" style="gap:8px;margin-top:8px"><button class="btn ghost block" id="exp">הורדת גיבוי</button><label class="btn ghost block" style="text-align:center">שחזור<input type="file" id="imp" accept=".json" hidden></label></div>
+    <div class="row" style="gap:8px;margin-top:8px"><button class="btn ghost block" id="exp">הורדת גיבוי</button><label class="btn ghost block" style="text-align:center">שחזור<input type="file" id="imp" hidden></label></div>
     <button class="btn danger block" id="reset" style="margin-top:10px">איפוס לנתוני הפתיחה</button>
     <p class="src">הנתונים נשמרים בטלפון ובגיליון Google שלך בלבד. קובץ גיבוי שהורד אינו מוצפן – לשמור במקום בטוח.</p>`, (root) => {
     root.querySelectorAll('[data-me]').forEach((b) => (b.onclick = () => { config.me = b.dataset.me; saveConfig(); root.querySelectorAll('[data-me]').forEach((x) => x.classList.toggle('on', x === b)); renderSync(); }));

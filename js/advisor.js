@@ -2,6 +2,7 @@
 // פרטיות: יוצאים רק סיכומים לפי נושא. בלי שמות (במקומם P1/P2), בלי תיאורי תנועות, בלי הערות ובלי משימות.
 import { api } from './store.js';
 import * as calc from './calc.js';
+import { live as goalsLive, isLife, progress } from './goals.js';
 import { thisMonth, monthKey, addMonths, nis, toAg } from './util.js';
 
 const sh = (ag) => Math.round(ag / 100);
@@ -22,7 +23,8 @@ export function runTool(s, name, input = {}) {
         מצב: tp.reason,
         שוטף_החודש: { תקציב: sh(tp.env.budget), יצא: sh(tp.env.spent), נשאר: sh(tp.env.left), ימים_שנשארו: tp.daysLeft, אפשר_ליום: sh(tp.perDay) },
         תחזית: { הכי_נמוך: sh(tp.fc.low.cushion), חודש_הכי_נמוך: tp.fc.low.ym, מתחת_לקו_האדום_ב: tp.fc.floorBreak?.ym || null, נגמר_ב: tp.fc.zeroBreak?.ym || null },
-        מטרות: s.goals.filter((g) => !g.deleted).map((g) => ({ שם: g.name, יעד: sh(g.target), נחסך: sh(g.saved), עד: g.due })),
+        // מטרת חיים: רק שם ואחוז (בלי צעדים, הערות או תאריכים)
+        מטרות: goalsLive(s).map((g) => (isLife(g) ? { שם: g.name, סוג: 'חיים', התקדמות: Math.round(progress(g) * 100) + '%' } : { שם: g.name, יעד: sh(g.target), נחסך: sh(g.saved), עד: g.due })),
       };
     }
     case 'month_summary': {

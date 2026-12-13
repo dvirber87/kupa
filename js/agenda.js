@@ -1,4 +1,4 @@
-// לוז משותף: אירועים מהקופה + יומני Google + משימות (כולל משימות הכסף), ביום / שבוע / חודש.
+// לוז משותף: אירועים מהקופה + יומני Google + משימות (כולל משימות הכסף) + צעדים של מטרות, ביום / שבוע / חודש.
 import { todayISO, esc, uid } from './util.js';
 
 const DAY = 86400000;
@@ -76,6 +76,14 @@ export function itemsInRange(s, from, to) {
     if (t.deleted || !t.due || t.due < from || t.due > to) continue;
     out.push({ key: 't' + t.id, kind: 'task', title: t.title, date: t.due, start: '', end: '', owner: t.owner, ref: t.id, done: t.done, area: t.area });
   }
+  // צעדים של מטרות עם תאריך
+  for (const g of s.goals || []) {
+    if (g.deleted) continue;
+    for (const st of g.steps || []) {
+      if (!st.date || st.date < from || st.date > to) continue;
+      out.push({ key: 's' + g.id + ':' + st.id, kind: 'step', title: st.text, date: st.date, start: '', end: '', owner: g.owner || BOTH, ref: st.id, done: st.done, area: '🎯 ' + g.name });
+    }
+  }
   return out.sort((a, b) => (a.date + (a.start || '')).localeCompare(b.date + (b.start || '')));
 }
 
@@ -97,12 +105,13 @@ export function freeTogether(items, iso) {
 
 /* ---------------- תצוגות ---------------- */
 function row(it, names) {
-  const time = it.start ? `<b>${it.start}</b>${it.end ? `<span>${it.end}</span>` : ''}` : it.kind === 'task' ? '<b>משימה</b>' : '<b>כל היום</b>';
+  const check = it.kind === 'task' || it.kind === 'step';
+  const time = it.start ? `<b>${it.start}</b>${it.end ? `<span>${it.end}</span>` : ''}` : it.kind === 'task' ? '<b>משימה</b>' : it.kind === 'step' ? '<b>צעד</b>' : '<b>כל היום</b>';
   const who = it.owner || '';
-  const src = it.kind === 'gcal' ? ' · יומן Google' : it.kind === 'task' ? (it.area ? ' · ' + esc(it.area) : '') : it.repeat === 'weekly' ? ' · כל שבוע 🔁' : '';
+  const src = it.kind === 'gcal' ? ' · יומן Google' : check ? (it.area ? ' · ' + esc(it.area) : '') : it.repeat === 'weekly' ? ' · כל שבוע 🔁' : '';
   return `<button class="ag-row ${ownerCls(who, names)} ${it.done ? 'done' : ''}" data-it="${esc(it.key)}">
     <span class="ag-time">${time}</span><span class="ag-bar"></span>
-    <span class="ag-main"><span class="t">${it.kind === 'task' ? (it.done ? '✓ ' : '☐ ') : ''}${esc(it.title)}</span>
+    <span class="ag-main"><span class="t">${check ? (it.done ? '✓ ' : '☐ ') : ''}${esc(it.title)}</span>
     <span class="s">${it.cat ? `<span class="ag-cat">${esc(it.cat)}</span>` : ''}${esc(who)}${it.place ? ' · 📍' + esc(it.place) : ''}${src}</span></span></button>`;
 }
 
@@ -175,7 +184,7 @@ export function monthHTML(s, iso, filter, cat = '') {
   let cells = '';
   for (let d = start; d <= last || dateOf(d).getDay() !== 0; d = addDays(d, 1)) {
     const its = items.filter((x) => x.date === d);
-    const dots = its.slice(0, 4).map((x) => `<i class="${ownerCls(x.owner, names)}${x.kind === 'task' ? ' sq' : ''}"></i>`).join('');
+    const dots = its.slice(0, 4).map((x) => `<i class="${ownerCls(x.owner, names)}${x.kind === 'task' || x.kind === 'step' ? ' sq' : ''}"></i>`).join('');
     cells += `<button class="ag-cell ${d.slice(0, 7) !== ym ? 'out' : ''} ${d === today ? 'today' : ''} ${d === iso ? 'sel' : ''}" data-day="${d}">
       <span class="n">${+d.slice(8)}</span><span class="dots">${dots}${its.length > 4 ? '<em>+</em>' : ''}</span></button>`;
   }
