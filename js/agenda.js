@@ -104,19 +104,8 @@ export function freeTogether(items, iso) {
 }
 
 /* ---------------- תצוגות ---------------- */
-// בפס השבוע: היום שנלחץ מקבל טבעת כתומה (לא מלאה). רק בדף, בלי לשמור.
-// (הסגנון כאן ולא ב-app.css כי app.css בעריכה בסשן אחר; להעביר לשם בהזדמנות.)
+// בפס השבוע: היום שנלחץ מקבל טבעת כתומה (לא מלאה). רק בדף, בלי לשמור. הסגנון ב-app.css (.ag-sd.sel).
 if (typeof document !== 'undefined') {
-  const st = document.createElement('style');
-  st.textContent = '.ag-sd.sel b{box-shadow:inset 0 0 0 2px var(--gold);color:var(--gold-t)}'
-    + '.ag-sd.today.sel b{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--gold);color:#fff}'
-    // לוח החודש: מילה לכל אירוע במקום נקודה
-    + '.ag-grid .ag-cell{aspect-ratio:auto;min-height:76px;justify-content:flex-start;padding:4px 1px 3px;gap:3px;overflow:hidden}'
-    + '.ag-mev{display:flex;flex-direction:column;gap:2px;width:100%;min-width:0}'
-    + '.ag-mev i{display:block;font-style:normal;font-size:10px;line-height:14px;padding:0 3px;border-radius:4px;white-space:nowrap;overflow:hidden;text-align:center;color:var(--ink);background:var(--fill);background:color-mix(in srgb,var(--pc) 30%,transparent)}'
-    + '.ag-mev i.dn{opacity:.45;text-decoration:line-through}'
-    + '.ag-mev em{font-size:10px;line-height:12px;font-style:normal;color:var(--ink3)}';
-  document.head.appendChild(st);
   document.addEventListener('click', (e) => {
     const b = e.target.closest?.('.ag-sd');
     if (!b) return;
