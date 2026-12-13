@@ -613,6 +613,19 @@ const G_ERR = {
 };
 const gErr = (e, owner) => (G_ERR[e.message] ? G_ERR[e.message](owner || '') : 'לא נשמר ביומן: ' + e.message);
 
+/** "עד תאריך": כשיש תאריך סיום אחרי ההתחלה – אירוע של כמה ימים, כל היום (שורת השעות נעלמת). */
+function bindMultiDay(root, dSel, eSel, timesSel, sSel, enSel) {
+  const d = $(dSel, root), e = $(eSel, root), times = $(timesSel, root);
+  const sync = () => {
+    if (e.value && d.value && e.value <= d.value) e.value = '';
+    const multi = !!e.value;
+    times.hidden = multi;
+    if (multi) { $(sSel, root).value = ''; $(enSel, root).value = ''; }
+  };
+  e.onchange = sync;
+  d.addEventListener('change', sync);
+}
+
 /** אירוע מיומן Google: אותו טופס כמו אירוע בלוז. השינוי נשמר ישירות ביומן. */
 function openGEvent(g) {
   const s = getState();
@@ -623,12 +636,11 @@ function openGEvent(g) {
     <label class="f">נושא</label>${catPickHTML(s, cat)}
     <label class="f">מתי</label>
     <div class="ev-when">
-      <input class="in" id="gd" type="date" value="${d1}" aria-label="תאריך">
-      <div class="ev-times"><input class="in" id="gs" type="time" value="${g.allDay ? '' : g.start.slice(11)}" aria-label="משעה"><span>עד</span><input class="in" id="ge" type="time" value="${g.allDay ? '' : g.end.slice(11)}" aria-label="עד שעה"></div>
+      <div class="ev-dates"><input class="in" id="gd" type="date" value="${d1}" aria-label="מתאריך"><span>עד</span><input class="in" id="gde" type="date" value="${d2 > d1 ? d2 : ''}" aria-label="עד תאריך (לכמה ימים)"></div>
+      <div class="ev-times" id="gtimes" ${d2 > d1 ? 'hidden' : ''}><input class="in" id="gs" type="time" value="${g.allDay ? '' : g.start.slice(11)}" aria-label="משעה"><span>עד</span><input class="in" id="ge" type="time" value="${g.allDay ? '' : g.end.slice(11)}" aria-label="עד שעה"></div>
     </div>
-    <p class="src ev-hint">בלי שעה = כל היום.${g.rec ? ' <b>אירוע חוזר: השינוי יחול רק על המופע הזה.</b>' : ''}</p>
-    <details class="ev-more" ${g.place || g.note || (g.allDay && d2 > d1) ? 'open' : ''}><summary>עוד פרטים: מקום, הערה, כמה ימים</summary>
-      <div id="gdeBox" ${g.allDay ? '' : 'hidden'}><label class="f">עד תאריך (אירוע של כמה ימים)</label><input class="in" id="gde" type="date" value="${d2 > d1 ? d2 : ''}"></div>
+    <p class="src ev-hint">בלי שעה = כל היום. תאריך ב"עד" = אירוע של כמה ימים (למשל מילואים).${g.rec ? ' <b>אירוע חוזר: השינוי יחול רק על המופע הזה.</b>' : ''}</p>
+    <details class="ev-more" ${g.place || g.note ? 'open' : ''}><summary>עוד פרטים: מקום, הערה</summary>
       <label class="f">איפה</label><input class="in" id="gp" value="${esc(g.place || '')}">
       <label class="f">הערה</label><textarea class="in" id="gn" rows="2">${esc(g.note || '')}</textarea>
     </details>
@@ -636,12 +648,13 @@ function openGEvent(g) {
     <div class="ev-actions"><button class="btn block" id="gsv">שמירה ביומן</button><button class="btn danger" id="gdl">מחיקה</button></div>
     <p class="src">נשמר ישירות ביומן Google${g.owner ? ' של ' + esc(g.owner) : ''} ומופיע בשני הטלפונים.</p>`, (root) => {
     bindCatPick(root, (v) => { cat = v; });
-    $('#gs', root).oninput = (ev) => { $('#gdeBox', root).hidden = !!ev.target.value; };
+    bindMultiDay(root, '#gd', '#gde', '#gtimes', '#gs', '#ge');
     const res = (t) => { $('#gres', root).textContent = t; };
     const done = (msg) => { closeSheet(); toast(msg); ag.loadGoogle(api, agDate, '', true).then(() => render()); };
     $('#gsv', root).onclick = async () => {
-      const data = { title: $('#gt', root).value.trim(), date: $('#gd', root).value, start: $('#gs', root).value, end: $('#ge', root).value,
-        dateEnd: $('#gs', root).value ? '' : $('#gde', root).value, place: $('#gp', root).value.trim(), note: $('#gn', root).value, cat };
+      const multi = $('#gde', root).value > $('#gd', root).value;
+      const data = { title: $('#gt', root).value.trim(), date: $('#gd', root).value, start: multi ? '' : $('#gs', root).value, end: multi ? '' : $('#ge', root).value,
+        dateEnd: multi ? $('#gde', root).value : '', place: $('#gp', root).value.trim(), note: $('#gn', root).value, cat };
       if (!data.title) return toast('חסר מה');
       if (!data.date) return toast('חסר תאריך');
       if (data.start && data.end && data.end <= data.start) return toast('שעת הסיום לפני ההתחלה');
@@ -675,10 +688,10 @@ function openEvent(id, occ, day) {
     <label class="f">נושא</label>${catPickHTML(s, cat)}
     <label class="f">מתי</label>
     <div class="ev-when">
-      <input class="in" id="ed" type="date" value="${e.date}" aria-label="תאריך">
-      <div class="ev-times"><input class="in" id="es" type="time" value="${e.start || ''}" aria-label="משעה"><span>עד</span><input class="in" id="ee" type="time" value="${e.end || ''}" aria-label="עד שעה"></div>
+      <div class="ev-dates"><input class="in" id="ed" type="date" value="${e.date}" aria-label="מתאריך"><span>עד</span><input class="in" id="ede" type="date" value="${e.dateEnd || ''}" aria-label="עד תאריך (לכמה ימים)"></div>
+      <div class="ev-times" id="etimes" ${e.dateEnd ? 'hidden' : ''}><input class="in" id="es" type="time" value="${e.start || ''}" aria-label="משעה"><span>עד</span><input class="in" id="ee" type="time" value="${e.end || ''}" aria-label="עד שעה"></div>
     </div>
-    <p class="src ev-hint">בלי שעה = כל היום (למשל מילואים, חופש).</p>
+    <p class="src ev-hint">בלי שעה = כל היום. תאריך ב"עד" = אירוע של כמה ימים (למשל מילואים, חופשה).</p>
     <details class="ev-more" ${more ? 'open' : ''}><summary>עוד פרטים: חוזר כל שבוע, מקום, הערה</summary>
       <label class="f">חוזר</label><select class="in" id="er"><option value="">פעם אחת</option><option value="weekly" ${e.repeat === 'weekly' ? 'selected' : ''}>כל שבוע</option></select>
       <div id="ub" ${e.repeat ? '' : 'hidden'}><label class="f">חוזר עד (לא חובה)</label><input class="in" id="eu" type="date" value="${e.until || ''}"></div>
@@ -694,9 +707,12 @@ function openEvent(id, occ, day) {
     $('#ed', root).onchange = (ev) => { const h = root.querySelector('.ev-head .src'); if (h && ev.target.value) h.textContent = ag.dayTitle(ev.target.value); };
     bindCatPick(root, (v) => { cat = v; });
     $('#er', root).onchange = (ev) => { $('#ub', root).hidden = !ev.target.value; };
+    bindMultiDay(root, '#ed', '#ede', '#etimes', '#es', '#ee');
     $('#esv', root).onclick = () => {
       const data = { title: $('#et', root).value.trim(), owner, date: $('#ed', root).value, start: $('#es', root).value, end: $('#ee', root).value,
-        repeat: $('#er', root).value, until: $('#er', root).value ? $('#eu', root).value : '', place: $('#ep', root).value.trim(), note: $('#en', root).value, cat };
+        repeat: $('#er', root).value, until: $('#er', root).value ? $('#eu', root).value : '', place: $('#ep', root).value.trim(), note: $('#en', root).value, cat,
+        dateEnd: $('#ede', root).value > $('#ed', root).value ? $('#ede', root).value : '' };
+      if (data.dateEnd) { data.start = ''; data.end = ''; if (data.repeat) return toast('אירוע של כמה ימים לא יכול לחזור כל שבוע'); }
       if (!data.title) return toast('חסר מה');
       if (!data.date) return toast('חסר תאריך');
       if (!data.start) data.end = '';

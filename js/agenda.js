@@ -61,15 +61,19 @@ export function itemsInRange(s, from, to) {
       let d = e.date;
       if (d < from) d = addDays(d, Math.ceil(Math.round((dateOf(from) - dateOf(d)) / DAY) / 7) * 7);
       for (; d <= to && (!e.until || d <= e.until); d = addDays(d, 7)) if (!(e.skip || []).includes(d)) dates.push(d);
+    } else if (e.dateEnd && e.dateEnd > e.date) {
+      // אירוע של כמה ימים (כל היום): מופיע בכל יום בטווח
+      for (let d = e.date < from ? from : e.date; d <= e.dateEnd && d <= to; d = addDays(d, 1)) dates.push(d);
     } else if (e.date >= from && e.date <= to) dates.push(e.date);
-    for (const d of dates) out.push({ key: e.id + '@' + d, kind: 'event', title: e.title, date: d, start: e.start || '', end: e.end || '', owner: e.owner, place: e.place, ref: e.id, repeat: e.repeat, cat: e.cat || '' });
+    const multi = !e.repeat && e.dateEnd && e.dateEnd > e.date;
+    for (const d of dates) out.push({ key: e.id + '@' + d, kind: 'event', title: e.title, date: d, start: multi ? '' : e.start || '', end: multi ? '' : e.end || '', owner: e.owner, place: e.place, ref: e.id, repeat: e.repeat, cat: e.cat || '', ...(multi ? { d1: e.date, d2: e.dateEnd } : {}) });
   }
   for (const g of gcal.events) {
     if (g.kupa && appIds.has(g.kupa)) continue; // נוצר בקופה – כבר מופיע
     const d1 = g.start.slice(0, 10); const d2 = g.end.slice(0, 10);
     for (let d = d1 < from ? from : d1; d <= d2 && d <= to; d = addDays(d, 1)) {
       const timed = !g.allDay && d1 === d2;
-      out.push({ key: g.id + '@' + d, kind: 'gcal', title: g.title, date: d, start: timed ? g.start.slice(11) : '', end: timed ? g.end.slice(11) : '', owner: g.owner, place: g.place, ref: g.id, cat: g.cat || '', rec: g.rec });
+      out.push({ key: g.id + '@' + d, kind: 'gcal', title: g.title, date: d, start: timed ? g.start.slice(11) : '', end: timed ? g.end.slice(11) : '', owner: g.owner, place: g.place, ref: g.id, cat: g.cat || '', rec: g.rec, ...(d2 > d1 ? { d1, d2 } : {}) });
     }
   }
   for (const t of s.tasks || []) {
@@ -120,7 +124,8 @@ function row(it, names) {
   const check = it.kind === 'task' || it.kind === 'step';
   const time = it.late ? `<b>${ddmm(it.date)}</b>` : it.start ? `<b>${it.start}</b>${it.end ? `<span>${it.end}</span>` : ''}` : it.kind === 'task' ? '<b>משימה</b>' : it.kind === 'step' ? '<b>צעד</b>' : '<b>כל היום</b>';
   const who = it.owner || '';
-  const src = it.kind === 'gcal' ? ' · Google' : check ? (it.area ? ' · ' + esc(it.area) : '') : it.repeat === 'weekly' ? ' · כל שבוע 🔁' : '';
+  const src = (it.d1 ? ` · ${ddmm(it.d1)}–${ddmm(it.d2)}` : '')
+    + (it.kind === 'gcal' ? ' · Google' : check ? (it.area ? ' · ' + esc(it.area) : '') : it.repeat === 'weekly' ? ' · כל שבוע 🔁' : '');
   return `<button class="ag-row ${ownerCls(who, names)} ${it.done ? 'done' : ''}" data-it="${esc(it.key)}">
     <span class="ag-time">${time}</span>
     <span class="ag-main"><span class="t">${check && !it.late ? (it.done ? '✓ ' : '☐ ') : ''}${esc(it.title)}</span>
@@ -227,13 +232,37 @@ export function monthHTML(s, iso, filter, cat = '') {
   const items = itemsInRange(s, start, addDays(last, 6)).filter(pick(filter, cat));
   const today = todayISO();
   let cells = '';
-  for (let d = start; d <= last || dateOf(d).getDay() !== 0; d = addDays(d, 1)) {
-    const its = items.filter((x) => x.date === d);
-    // מילה אחת מכל אירוע (המילה הראשונה בכותרת), בצבע של מי שהוא שלו
-    const word = (t) => (String(t || '').trim().split(/\s+/)[0] || '').replace(/[:,.\-–]+$/, '');
-    const words = its.slice(0, 3).map((x) => `<i class="${ownerCls(x.owner, names)}${x.done ? ' dn' : ''}" title="${esc(x.title)}">${esc(word(x.title))}</i>`).join('');
-    cells += `<button class="ag-cell ${d.slice(0, 7) !== ym ? 'out' : ''} ${d === today ? 'today' : ''} ${d === iso ? 'sel' : ''}" data-day="${d}">
-      <span class="n">${+d.slice(8)}</span><span class="ag-mev">${words}${its.length > 3 ? `<em dir="ltr">+${its.length - 3}</em>` : ''}</span></button>`;
+  // מילה אחת מכל אירוע (המילה הראשונה בכותרת), בצבע של מי שהוא שלו
+  const word = (t) => (String(t || '').trim().split(/\s+/)[0] || '').replace(/[:,.\-–]+$/, '');
+  for (let ws = start; ws <= last; ws = addDays(ws, 7)) {
+    const we = addDays(ws, 6);
+    // אירועים של כמה ימים: כל אחד מקבל "נתיב" קבוע בשבוע, כדי שהפס יהיה רציף מיום ליום
+    const spans = [];
+    for (const x of items) {
+      if (!x.d1 || x.date < ws || x.date > we || spans.some((y) => y.ref === x.ref)) continue;
+      spans.push({ ref: x.ref, title: x.title, owner: x.owner, s: x.d1 < ws ? ws : x.d1, e: x.d2 > we ? we : x.d2, cutS: x.d1 < ws, cutE: x.d2 > we });
+    }
+    spans.sort((a, b) => a.s.localeCompare(b.s) || b.e.localeCompare(a.e));
+    const laneEnd = [];
+    for (const sp of spans) { let l = laneEnd.findIndex((e) => e < sp.s); if (l < 0) l = laneEnd.length; laneEnd[l] = sp.e; sp.lane = l; }
+    const lanes = Math.min(laneEnd.length, 3);
+    for (let d = ws; d <= we; d = addDays(d, 1)) {
+      const its = items.filter((x) => x.date === d);
+      let bars = '';
+      for (let l = 0; l < lanes; l++) {
+        const sp = spans.find((y) => y.lane === l && y.s <= d && y.e >= d);
+        if (!sp) { bars += '<i class="ag-span gap"></i>'; continue; }
+        const first = d === sp.s; const lastD = d === sp.e;
+        bars += `<i class="ag-span ${ownerCls(sp.owner, names)}${first && !sp.cutS ? ' s' : ''}${lastD && !sp.cutE ? ' e' : ''}" title="${esc(sp.title)}">${first ? esc(sp.title) : '&nbsp;'}</i>`;
+      }
+      const singles = its.filter((x) => !x.d1);
+      const room = Math.max(1, 3 - lanes);
+      const words = singles.slice(0, room).map((x) => `<i class="${ownerCls(x.owner, names)}${x.done ? ' dn' : ''}" title="${esc(x.title)}">${esc(word(x.title))}</i>`).join('');
+      const hiddenSpans = spans.filter((y) => y.lane >= 3 && y.s <= d && y.e >= d).length;
+      const more = singles.length - room + hiddenSpans;
+      cells += `<button class="ag-cell ${d.slice(0, 7) !== ym ? 'out' : ''} ${d === today ? 'today' : ''} ${d === iso ? 'sel' : ''}" data-day="${d}">
+        <span class="n">${+d.slice(8)}</span><span class="ag-mev">${bars}${words}${more > 0 ? `<em dir="ltr">+${more}</em>` : ''}</span></button>`;
+    }
   }
   const sel = itemsInRange(s, iso, iso).filter(pick(filter, cat));
   return `<section class="card" style="padding:10px">
