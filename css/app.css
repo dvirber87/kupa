@@ -748,3 +748,23 @@ svg.chart { height: auto; stroke: none; fill: none; stroke-width: 1; }
 .ag-chg b { font-weight: 600; font-size: 14px; }
 .ag-chg span { font-size: 12px; color: var(--ink2); }
 .ag-gt small { display: block; margin-top: 2px; font-size: 12px; color: var(--ink2); direction: rtl; unicode-bidi: plaintext; }
+
+/* ===== רשימת קניות משותפת ===== */
+.shop-row .shop-peek { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+.shop-row > span { flex: none; }
+.shop-row b { min-width: 26px; height: 26px; border-radius: 99px; display: grid; place-items: center; font-size: 13px; background: color-mix(in srgb, var(--gold) 16%, transparent); color: var(--gold-t); }
+.shop-bud { font-size: 13px; color: var(--ink2); margin: -6px 0 12px; }
+.shop-add { display: flex; gap: 8px; margin-bottom: 10px; }
+.shop-add input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--fill); color: var(--ink); }
+.shop-add .btn { flex: none; padding-inline: 16px; }
+.shop-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+.shop-recent .chip { font-size: 13px; padding: 5px 10px; }
+.shop-it { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; font-size: 16px; text-align: start; cursor: pointer; }
+.shop-ck { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--ink3); display: grid; place-items: center; font-size: 13px; font-weight: 700; color: #fff; }
+.shop-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.shop-it i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--pc); }
+.shop-it.done { color: var(--ink3); }
+.shop-it.done .shop-t { text-decoration: line-through; }
+.shop-it.done .shop-ck { background: var(--ok); border-color: var(--ok); }
+.shop-dh { display: flex; justify-content: space-between; align-items: center; margin: 16px 4px 2px; font-size: 13px; color: var(--ink3); }
+.shop-empty { padding: 18px 4px; text-align: center; font-size: 14px; }
