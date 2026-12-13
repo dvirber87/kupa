@@ -631,8 +631,12 @@ function openGEvent(g) {
   const s = getState();
   const d1 = g.start.slice(0, 10), d2 = g.end.slice(0, 10);
   let cat = g.cat || '';
-  openSheet(`<div class="ev-head"><h3>עריכת אירוע</h3>${g.owner ? `<span class="ag-pill ${ag.ownerCls(g.owner, s.settings.names)}"><i></i>${esc(g.owner)}</span>` : ''}</div>
+  const names = s.settings.names;
+  let who = g.who || g.owner || '';
+  openSheet(`<div class="ev-head"><h3>עריכת אירוע</h3>${g.owner ? `<span class="src">ביומן של ${esc(g.owner)}</span>` : ''}</div>
     <input class="in ev-title" id="gt" value="${esc(g.title)}" aria-label="מה">
+    <label class="f">של מי</label>
+    <div class="ev-who" id="gwho">${[...names, ag.BOTH].map((n) => `<button type="button" data-w="${esc(n)}" class="${ag.ownerCls(n, names)} ${n === who ? 'on' : ''}"><i></i>${esc(n)}</button>`).join('')}</div>
     <label class="f">נושא</label>${catPickHTML(s, cat)}
     <label class="f">מתי</label>
     <div class="ev-when">
@@ -648,13 +652,14 @@ function openGEvent(g) {
     <div class="ev-actions"><button class="btn block" id="gsv">שמירה ביומן</button><button class="btn danger" id="gdl">מחיקה</button></div>
     <p class="src">נשמר ישירות ביומן Google${g.owner ? ' של ' + esc(g.owner) : ''} ומופיע בשני הטלפונים.</p>`, (root) => {
     bindCatPick(root, (v) => { cat = v; });
+    root.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => { who = b.dataset.w; root.querySelectorAll('[data-w]').forEach((x) => x.classList.toggle('on', x === b)); }));
     bindMultiDay(root, '#gd', '#gde', '#gtimes', '#gs', '#ge');
     const res = (t) => { $('#gres', root).textContent = t; };
     const done = (msg) => { closeSheet(); toast(msg); ag.loadGoogle(api, agDate, '', true).then(() => render()); };
     $('#gsv', root).onclick = async () => {
       const multi = $('#gde', root).value > $('#gd', root).value;
       const data = { title: $('#gt', root).value.trim(), date: $('#gd', root).value, start: multi ? '' : $('#gs', root).value, end: multi ? '' : $('#ge', root).value,
-        dateEnd: multi ? $('#gde', root).value : '', place: $('#gp', root).value.trim(), note: $('#gn', root).value, cat };
+        dateEnd: multi ? $('#gde', root).value : '', place: $('#gp', root).value.trim(), note: $('#gn', root).value, cat, who };
       if (!data.title) return toast('חסר מה');
       if (!data.date) return toast('חסר תאריך');
       if (data.start && data.end && data.end <= data.start) return toast('שעת הסיום לפני ההתחלה');

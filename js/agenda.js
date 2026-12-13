@@ -73,7 +73,7 @@ export function itemsInRange(s, from, to) {
     const d1 = g.start.slice(0, 10); const d2 = g.end.slice(0, 10);
     for (let d = d1 < from ? from : d1; d <= d2 && d <= to; d = addDays(d, 1)) {
       const timed = !g.allDay && d1 === d2;
-      out.push({ key: g.id + '@' + d, kind: 'gcal', title: g.title, date: d, start: timed ? g.start.slice(11) : '', end: timed ? g.end.slice(11) : '', owner: g.owner, place: g.place, ref: g.id, cat: g.cat || '', rec: g.rec, ...(d2 > d1 ? { d1, d2 } : {}) });
+      out.push({ key: g.id + '@' + d, kind: 'gcal', title: g.title, date: d, start: timed ? g.start.slice(11) : '', end: timed ? g.end.slice(11) : '', owner: g.who || g.owner, place: g.place, ref: g.id, cat: g.cat || '', rec: g.rec, ...(d2 > d1 ? { d1, d2 } : {}) });
     }
   }
   for (const t of s.tasks || []) {
