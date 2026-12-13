@@ -11,6 +11,9 @@ const toMin = (hhmm) => { const [h, m] = (hhmm || '0:0').split(':').map(Number);
 const fromMin = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 const DOW = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 export const BOTH = 'שנינו';
+/** נושאים לאירועים בלוז (אפשר לשנות בהגדרות). */
+export const DEFAULT_CATS = ['עבודה', 'לימודים', 'מילואים', 'בריאות', 'בית ומשימות', 'זוגיות ומשפחה', 'לידה', 'פנאי'];
+export const evCats = (s) => (s.settings.evCats && s.settings.evCats.length ? s.settings.evCats : DEFAULT_CATS);
 
 export const dayTitle = (iso) => dateOf(iso).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
 
@@ -59,14 +62,14 @@ export function itemsInRange(s, from, to) {
       if (d < from) d = addDays(d, Math.ceil(Math.round((dateOf(from) - dateOf(d)) / DAY) / 7) * 7);
       for (; d <= to && (!e.until || d <= e.until); d = addDays(d, 7)) if (!(e.skip || []).includes(d)) dates.push(d);
     } else if (e.date >= from && e.date <= to) dates.push(e.date);
-    for (const d of dates) out.push({ key: e.id + '@' + d, kind: 'event', title: e.title, date: d, start: e.start || '', end: e.end || '', owner: e.owner, place: e.place, ref: e.id, repeat: e.repeat });
+    for (const d of dates) out.push({ key: e.id + '@' + d, kind: 'event', title: e.title, date: d, start: e.start || '', end: e.end || '', owner: e.owner, place: e.place, ref: e.id, repeat: e.repeat, cat: e.cat || '' });
   }
   for (const g of gcal.events) {
     if (g.kupa && appIds.has(g.kupa)) continue; // נוצר בקופה – כבר מופיע
     const d1 = g.start.slice(0, 10); const d2 = g.end.slice(0, 10);
     for (let d = d1 < from ? from : d1; d <= d2 && d <= to; d = addDays(d, 1)) {
       const timed = !g.allDay && d1 === d2;
-      out.push({ key: g.id + '@' + d, kind: 'gcal', title: g.title, date: d, start: timed ? g.start.slice(11) : '', end: timed ? g.end.slice(11) : '', owner: g.owner, place: g.place, ref: g.id });
+      out.push({ key: g.id + '@' + d, kind: 'gcal', title: g.title, date: d, start: timed ? g.start.slice(11) : '', end: timed ? g.end.slice(11) : '', owner: g.owner, place: g.place, ref: g.id, cat: g.cat || '', rec: g.rec });
     }
   }
   for (const t of s.tasks || []) {
@@ -77,6 +80,8 @@ export function itemsInRange(s, from, to) {
 }
 
 const byOwner = (filter) => (it) => !filter || it.owner === filter || it.owner === BOTH || !it.owner;
+const byCat = (cat) => (it) => !cat || it.cat === cat;
+const pick = (who, cat) => (it) => byOwner(who)(it) && byCat(cat)(it);
 
 /** חלונות זמן שבהם לאף אחד מאיתנו אין אירוע עם שעה (08:00–22:00, לפחות שעה). */
 export function freeTogether(items, iso) {
@@ -98,13 +103,13 @@ function row(it, names) {
   return `<button class="ag-row ${ownerCls(who, names)} ${it.done ? 'done' : ''}" data-it="${esc(it.key)}">
     <span class="ag-time">${time}</span><span class="ag-bar"></span>
     <span class="ag-main"><span class="t">${it.kind === 'task' ? (it.done ? '✓ ' : '☐ ') : ''}${esc(it.title)}</span>
-    <span class="s">${esc(who)}${it.place ? ' · 📍' + esc(it.place) : ''}${src}</span></span></button>`;
+    <span class="s">${it.cat ? `<span class="ag-cat">${esc(it.cat)}</span>` : ''}${esc(who)}${it.place ? ' · 📍' + esc(it.place) : ''}${src}</span></span></button>`;
 }
 
-export function dayHTML(s, iso, filter) {
+export function dayHTML(s, iso, filter, cat = '') {
   const names = s.settings.names;
   const all = itemsInRange(s, iso, iso);
-  const list = all.filter(byOwner(filter));
+  const list = all.filter(pick(filter, cat));
   const today = todayISO();
   const late = iso === today ? (s.tasks || []).filter((t) => !t.deleted && !t.done && t.due && t.due < today && byOwner(filter)(t)) : [];
   const allDay = list.filter((i) => !i.start);
@@ -120,12 +125,35 @@ export function dayHTML(s, iso, filter) {
     ${!list.length && !late.length ? '<div class="empty">אין כלום בלוז ביום הזה.<br>לחצו + כדי להוסיף.</div>' : ''}`;
 }
 
-export function weekHTML(s, iso, filter) {
+/** שעות בשבוע לפי נושא ולפי אדם (רק אירועים עם שעה; "שנינו" נספר לשניהם). */
+export function weekHours(items, names, who = '') {
+  const per = {};
+  for (const it of items) {
+    if (it.kind === 'task' || !it.start) continue;
+    const min = (it.end ? toMin(it.end) : toMin(it.start) + 60) - toMin(it.start);
+    if (min <= 0) continue;
+    const owners = it.owner === BOTH || !it.owner ? names : [it.owner];
+    for (const o of owners) {
+      if (who && o !== who) continue;
+      per[o] ||= {};
+      const c = it.cat || 'בלי נושא';
+      per[o][c] = (per[o][c] || 0) + min;
+    }
+  }
+  const hrs = (m) => { const h = Math.round(m / 6) / 10; return `${Number.isInteger(h) ? h : h.toFixed(1)} ש׳`; };
+  const lines = names.filter((n) => per[n]).map((n) => {
+    const parts = Object.entries(per[n]).sort((a, b) => b[1] - a[1]).map(([c, m]) => `${esc(c)} ${hrs(m)}`);
+    return `<div class="ag-hours ${ownerCls(n, names)}"><i></i><b>${esc(n)}:</b> ${parts.join(' · ')}</div>`;
+  });
+  return lines.length ? `<section class="card ag-week-sum"><div class="muted small" style="margin-bottom:6px">השבוע בשעות</div>${lines.join('')}</section>` : '';
+}
+
+export function weekHTML(s, iso, filter, cat = '') {
   const names = s.settings.names;
   const ws = weekStart(iso);
-  const items = itemsInRange(s, ws, addDays(ws, 6)).filter(byOwner(filter));
+  const items = itemsInRange(s, ws, addDays(ws, 6)).filter(pick(filter, cat));
   const today = todayISO();
-  let html = '';
+  let html = weekHours(items, names, filter);
   for (let i = 0; i < 7; i++) {
     const d = addDays(ws, i);
     const its = items.filter((x) => x.date === d);
@@ -136,13 +164,13 @@ export function weekHTML(s, iso, filter) {
   return html;
 }
 
-export function monthHTML(s, iso, filter) {
+export function monthHTML(s, iso, filter, cat = '') {
   const names = s.settings.names;
   const ym = iso.slice(0, 7);
   const first = ym + '-01';
   const last = isoOf(new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0));
   const start = weekStart(first);
-  const items = itemsInRange(s, start, addDays(last, 6)).filter(byOwner(filter));
+  const items = itemsInRange(s, start, addDays(last, 6)).filter(pick(filter, cat));
   const today = todayISO();
   let cells = '';
   for (let d = start; d <= last || dateOf(d).getDay() !== 0; d = addDays(d, 1)) {
@@ -151,7 +179,7 @@ export function monthHTML(s, iso, filter) {
     cells += `<button class="ag-cell ${d.slice(0, 7) !== ym ? 'out' : ''} ${d === today ? 'today' : ''} ${d === iso ? 'sel' : ''}" data-day="${d}">
       <span class="n">${+d.slice(8)}</span><span class="dots">${dots}${its.length > 4 ? '<em>+</em>' : ''}</span></button>`;
   }
-  const sel = itemsInRange(s, iso, iso).filter(byOwner(filter));
+  const sel = itemsInRange(s, iso, iso).filter(pick(filter, cat));
   return `<section class="card" style="padding:10px">
       <div class="ag-grid">${DOW.map((d) => `<span class="ag-dow">${d}</span>`).join('')}${cells}</div>
       <div class="legend" style="margin-top:8px">${names.map((n) => `<span><i class="${ownerCls(n, names)}"></i>${esc(n)}</span>`).join('')}<span><i class="o0"></i>${BOTH}</span><span><i class="o0 sq"></i>משימה</span></div>

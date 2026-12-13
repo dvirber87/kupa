@@ -16,6 +16,7 @@ let taskFilter = 'open';
 let agMode = 'day'; // day | week | month | tasks
 let agDate = todayISO();
 let agWho = '';
+let agCat = '';
 let sandbox = null; // תרחיש "מה אם" שלא נשמר
 
 /* ---------------- shell ---------------- */
@@ -531,8 +532,9 @@ function agendaView(s) {
       <button class="icon-btn" data-step="1" aria-label="הבא">‹</button>
     </div>
     <div class="chips" style="margin:10px 0 2px">${[['', 'כולם'], ...names.map((n) => [n, n])].map(([k, l]) => `<button class="chip ${agWho === k ? 'on' : ''}" data-who="${esc(k)}">${esc(l)}</button>`).join('')}</div>
+    <div class="chips ag-cats" style="margin:6px 0 2px">${[['', 'כל הנושאים'], ...ag.evCats(s).map((c) => [c, c])].map(([k, l]) => `<button class="chip ${agCat === k ? 'on' : ''}" data-cat="${esc(k)}">${esc(l)}</button>`).join('')}</div>
     ${gNote}
-    <div id="agBody">${agMode === 'day' ? ag.dayHTML(s, agDate, agWho) : agMode === 'week' ? ag.weekHTML(s, agDate, agWho) : ag.monthHTML(s, agDate, agWho)}</div>`}`;
+    <div id="agBody">${agMode === 'day' ? ag.dayHTML(s, agDate, agWho, agCat) : agMode === 'week' ? ag.weekHTML(s, agDate, agWho, agCat) : ag.monthHTML(s, agDate, agWho, agCat)}</div>`}`;
   const body = $('#agBody');
   if (agMode === 'tasks') tasksView(s, body);
   view.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { agMode = b.dataset.mode; render(); }));
@@ -543,6 +545,7 @@ function agendaView(s) {
   }));
   const tdy = $('#agToday'); if (tdy) tdy.onclick = () => { agDate = todayISO(); render(); };
   view.querySelectorAll('[data-who]').forEach((b) => (b.onclick = () => { agWho = b.dataset.who; render(); }));
+  view.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => { agCat = b.dataset.cat; render(); }));
   view.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => {
     if (agMode === 'month' && b.classList.contains('ag-cell') && b.dataset.day !== agDate) { agDate = b.dataset.day; return render(); }
     agDate = b.dataset.day; agMode = 'day'; render(); window.scrollTo({ top: 0 });
@@ -556,15 +559,61 @@ function openAgendaItem(key) {
   const id = key.slice(0, at); const day = key.slice(at + 1);
   if (key[0] === 'e') return openEvent(id, day);
   const g = ag.gcalInfo.events.find((x) => x.id === id);
-  if (!g) return;
-  const when = g.allDay ? (g.start.slice(0, 10) === g.end.slice(0, 10) ? `${fmtDate(g.start.slice(0, 10))} · כל היום` : `${fmtDate(g.start.slice(0, 10))} – ${fmtDate(g.end.slice(0, 10))}`)
-    : `${fmtDate(g.start.slice(0, 10))} · ${g.start.slice(11)}–${g.end.slice(11)}`;
-  openSheet(`<h3>${esc(g.title)}</h3>
-    <div class="muted">${when}</div>
-    ${g.owner ? `<div style="margin-top:8px"><span class="ag-pill ${ag.ownerCls(g.owner, getState().settings.names)}"><i></i>${esc(g.owner)}</span></div>` : ''}
-    ${g.place ? `<div style="margin-top:8px">📍 ${esc(g.place)}</div>` : ''}
-    <p class="src" style="margin-top:14px">האירוע מגיע מיומן Google${g.owner ? ' של ' + esc(g.owner) : ''}. משנים או מוחקים אותו ביומן עצמו, והלוז יתעדכן לבד.</p>
-    <button class="btn ghost block" data-close style="margin-top:8px">סגירה</button>`);
+  if (g) openGEvent(g);
+}
+
+/** בחירת נושא לאירוע (צ׳יפים). */
+const catPickHTML = (s, cur) => `<div class="chips" id="ecat">${[['', 'בלי'], ...ag.evCats(s).map((c) => [c, c])].map(([k, l]) => `<button type="button" class="chip ${cur === k ? 'on' : ''}" data-ec="${esc(k)}">${esc(l)}</button>`).join('')}</div>`;
+const bindCatPick = (root, set) => root.querySelectorAll('[data-ec]').forEach((b) => (b.onclick = () => { set(b.dataset.ec); root.querySelectorAll('[data-ec]').forEach((x) => x.classList.toggle('on', x === b)); }));
+
+const G_ERR = {
+  no_access: (o) => `אין הרשאה לשנות את היומן של ${o}. צריך לשתף את היומן עם החשבון של השרת עם ההרשאה "ביצוע שינויים באירועים" (ביומן Google: הגדרות היומן ← שיתוף עם אנשים מסוימים).`,
+  not_found: () => 'האירוע לא נמצא ביומן – אולי כבר שונה או נמחק. מרעננים…',
+  no_calendar: (o) => `היומן של ${o} לא זמין לשרת.`,
+  unknown_action: () => 'צריך קודם לעדכן את השרת.',
+};
+const gErr = (e, owner) => (G_ERR[e.message] ? G_ERR[e.message](owner || '') : 'לא נשמר ביומן: ' + e.message);
+
+/** אירוע מיומן Google: אותו טופס כמו אירוע בלוז. השינוי נשמר ישירות ביומן. */
+function openGEvent(g) {
+  const s = getState();
+  const d1 = g.start.slice(0, 10), d2 = g.end.slice(0, 10);
+  let cat = g.cat || '';
+  openSheet(`<h3>אירוע מיומן Google</h3>
+    ${g.owner ? `<div style="margin:-4px 0 6px"><span class="ag-pill ${ag.ownerCls(g.owner, s.settings.names)}"><i></i>${esc(g.owner)}</span></div>` : ''}
+    <label class="f">מה</label><input class="in" id="gt" value="${esc(g.title)}">
+    <label class="f">נושא</label>${catPickHTML(s, cat)}
+    <div class="grid2"><div><label class="f">תאריך</label><input class="in" id="gd" type="date" value="${d1}"></div>
+      <div id="gdeBox" ${g.allDay ? '' : 'hidden'}><label class="f">עד תאריך</label><input class="in" id="gde" type="date" value="${d2 > d1 ? d2 : ''}"></div></div>
+    <div class="grid2"><div><label class="f">משעה</label><input class="in" id="gs" type="time" value="${g.allDay ? '' : g.start.slice(11)}"></div>
+      <div><label class="f">עד שעה</label><input class="in" id="ge" type="time" value="${g.allDay ? '' : g.end.slice(11)}"></div></div>
+    <p class="src" style="margin:4px 0 0">בלי שעה = כל היום.${g.rec ? ' <b>אירוע חוזר: השינוי יחול רק על המופע הזה.</b>' : ''}</p>
+    <label class="f">איפה</label><input class="in" id="gp" value="${esc(g.place || '')}">
+    <label class="f">הערה</label><textarea class="in" id="gn" rows="2">${esc(g.note || '')}</textarea>
+    <div id="gres" class="src" style="margin-top:8px"></div>
+    <div class="row" style="gap:8px;margin-top:10px"><button class="btn block" id="gsv">שמירה ביומן</button><button class="btn danger" id="gdl">מחיקה</button></div>
+    <p class="src">נשמר ישירות ביומן Google${g.owner ? ' של ' + esc(g.owner) : ''} ומופיע בשני הטלפונים.</p>`, (root) => {
+    bindCatPick(root, (v) => { cat = v; });
+    $('#gs', root).oninput = (ev) => { $('#gdeBox', root).hidden = !!ev.target.value; };
+    const res = (t) => { $('#gres', root).textContent = t; };
+    const done = (msg) => { closeSheet(); toast(msg); ag.loadGoogle(api, agDate, '', true).then(() => render()); };
+    $('#gsv', root).onclick = async () => {
+      const data = { title: $('#gt', root).value.trim(), date: $('#gd', root).value, start: $('#gs', root).value, end: $('#ge', root).value,
+        dateEnd: $('#gs', root).value ? '' : $('#gde', root).value, place: $('#gp', root).value.trim(), note: $('#gn', root).value, cat };
+      if (!data.title) return toast('חסר מה');
+      if (!data.date) return toast('חסר תאריך');
+      if (data.start && data.end && data.end <= data.start) return toast('שעת הסיום לפני ההתחלה');
+      res('שומר ביומן…');
+      try { await api('gupdate', { owner: g.owner, id: g.id, ...data }); done('נשמר ביומן Google ✓'); }
+      catch (e) { res('✗ ' + gErr(e, g.owner)); if (e.message === 'not_found') ag.loadGoogle(api, agDate, '', true).then(() => render()); }
+    };
+    $('#gdl', root).onclick = async () => {
+      if (!confirm(g.rec ? 'למחוק את המופע הזה של האירוע החוזר מיומן Google?' : 'למחוק את האירוע מיומן Google?')) return;
+      res('מוחק…');
+      try { await api('gdelete', { owner: g.owner, id: g.id }); done('נמחק מיומן Google'); }
+      catch (e) { res('✗ ' + gErr(e, g.owner)); }
+    };
+  });
 }
 
 function openEvent(id, occ) {
@@ -574,10 +623,12 @@ function openEvent(id, occ) {
   if (!e) return;
   const canG = connected();
   let owner = e.owner || config.me;
+  let cat = e.cat || (!id && agCat) || '';
   openSheet(`<h3>${id ? 'אירוע בלוז' : 'אירוע חדש בלוז'}</h3>
     <label class="f">מה</label><input class="in" id="et" value="${esc(e.title)}" placeholder="למשל: הרצאה, משמרת, תור לרופא">
     <label class="f">של מי</label>
     <div class="seg" id="eo">${[...names, ag.BOTH].map((n) => `<button data-o="${esc(n)}" class="${n === owner ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>
+    <label class="f">נושא</label>${catPickHTML(s, cat)}
     <div class="grid2"><div><label class="f">תאריך</label><input class="in" id="ed" type="date" value="${e.date}"></div>
       <div><label class="f">חוזר</label><select class="in" id="er"><option value="">פעם אחת</option><option value="weekly" ${e.repeat === 'weekly' ? 'selected' : ''}>כל שבוע</option></select></div></div>
     <div class="grid2"><div><label class="f">משעה</label><input class="in" id="es" type="time" value="${e.start || ''}"></div>
@@ -592,10 +643,11 @@ function openEvent(id, occ) {
     ${id && e.repeat && occ ? `<button class="btn ghost block" id="eskip" style="margin-top:8px">לבטל רק את ${fmtDate(occ)}</button>` : ''}
     ${id && e.by ? `<p class="src">עודכן לאחרונה ע"י ${esc(e.by)}</p>` : ''}`, (root) => {
     root.querySelectorAll('[data-o]').forEach((b) => (b.onclick = () => { owner = b.dataset.o; root.querySelectorAll('[data-o]').forEach((x) => x.classList.toggle('on', x === b)); }));
+    bindCatPick(root, (v) => { cat = v; });
     $('#er', root).onchange = (ev) => { $('#ub', root).hidden = !ev.target.value; };
     $('#esv', root).onclick = () => {
       const data = { title: $('#et', root).value.trim(), owner, date: $('#ed', root).value, start: $('#es', root).value, end: $('#ee', root).value,
-        repeat: $('#er', root).value, until: $('#er', root).value ? $('#eu', root).value : '', place: $('#ep', root).value.trim(), note: $('#en', root).value };
+        repeat: $('#er', root).value, until: $('#er', root).value ? $('#eu', root).value : '', place: $('#ep', root).value.trim(), note: $('#en', root).value, cat };
       if (!data.title) return toast('חסר מה');
       if (!data.date) return toast('חסר תאריך');
       if (!data.start) data.end = '';
@@ -855,6 +907,10 @@ function openSettings() {
     <hr class="sep"><b>✦ היועץ</b>
     <p class="src" style="margin:6px 0">${config.hasAi ? 'היועץ החכם פעיל (Gemini). יוצאים רק סיכומים לפי נושא, בלי שמות ובלי פירוט קניות.' : 'עונה מהמנוע המובנה. כדי להפעיל יועץ חכם בחינם: מפתח מ-Google AI Studio נשמר בשרת בשם GEMINI_API_KEY.'}</p>
 
+    <hr class="sep"><b>נושאים בלוז</b>
+    <label class="f">מופרדים בפסיק</label><input class="in" id="evcats" value="${esc(ag.evCats(s).join(', '))}">
+    <button class="btn ghost block" id="evcsave" style="margin-top:8px">שמירת נושאים</button>
+
     <hr class="sep"><b>התקנה במסך הבית</b>
     <button class="btn ghost block" id="howInstall" style="margin-top:8px">איך מוסיפים את הקופה למסך הבית</button>
     <hr class="sep"><b>כללי</b>
@@ -916,6 +972,11 @@ function openSettings() {
       }));
     }).catch((e) => { devs.innerHTML = `<div class="muted small">${e.message === 'unknown_action' ? 'השרת עוד בגרסה ישנה' : 'לא הצלחתי לטעון'}</div>`; });
 
+    $('#evcsave', root).onclick = () => {
+      const list = [...new Set($('#evcats', root).value.split(/[,،\n]/).map((x) => x.trim().slice(0, 30)).filter(Boolean))].slice(0, 16);
+      update((st) => { st.settings.evCats = list.length ? list : ag.DEFAULT_CATS; touch(st.settings); });
+      toast('הנושאים נשמרו ✓');
+    };
     $('#howInstall', root).onclick = () => openInstallHelp(false);
     $('#gsave', root).onclick = () => { update((st) => { st.settings.floor = toAg($('#floor', root).value); st.settings.essential = toAg($('#ess', root).value); touch(st.settings); }); toast('נשמר'); };
     $('#exp', root).onclick = () => {
