@@ -511,3 +511,29 @@ body.is-covered #view,body.is-covered .tabbar,body.is-covered #sheet{visibility:
 .ag-hours{font-size:14px;line-height:1.6;display:flex;gap:6px;align-items:baseline}
 .ag-hours i{width:8px;height:8px;border-radius:50%;flex:none;transform:translateY(-1px)}
 .ag-hours i{background:var(--pc)}
+/* ---------- מטרות ---------- */
+.fut-seg { margin: 4px 0 14px; }
+.goal { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.goal-main { flex: 1; min-width: 0; }
+.goal-t { font-weight: 700; font-size: 16px; }
+.goal-next { font-size: 13px; margin-top: 4px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.goal-tags { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.goal-tags .tag { margin: 0; }
+.goal-tags b { margin-inline-start: auto; font-size: 13px; }
+.goal-move { display: flex; flex-direction: column; gap: 4px; flex: none; }
+.goal-move button { border: 0; background: var(--fill); border-radius: 8px; width: 30px; height: 26px; font-size: 11px; color: var(--ink2); cursor: pointer; }
+.goal-move button:disabled { opacity: .3; cursor: default; }
+.goal .ring > div, .goal-head .ring > div { font-size: 24px; }
+.goal-head { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }
+.steps { padding: 4px 14px; }
+.step-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 0.5px solid var(--line); }
+.step-row .chk { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--ink3); background: none; flex: none; font-size: 14px; color: #fff; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.step-row.done .chk { background: var(--ok); border-color: transparent; }
+.step-row .st-t { flex: 1; min-width: 0; font-size: 15px; }
+.step-row.done .st-t { color: var(--ink3); text-decoration: line-through; }
+.step-row small { display: block; color: var(--ink3); font-size: 12px; text-decoration: none; }
+.st-x { border: 0; background: none; color: var(--ink3); font-size: 14px; cursor: pointer; padding: 4px 6px; }
+.step-add { display: grid; grid-template-columns: 1fr 130px auto; gap: 6px; padding: 10px 0 8px; }
+.step-add .in { padding: 8px; min-width: 0; }
+.next-goal { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: right; cursor: pointer; color: var(--ink); font: inherit; }
+.ng-t { font-size: 16px; font-weight: 600; }
