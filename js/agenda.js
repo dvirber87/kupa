@@ -109,7 +109,13 @@ export function freeTogether(items, iso) {
 if (typeof document !== 'undefined') {
   const st = document.createElement('style');
   st.textContent = '.ag-sd.sel b{box-shadow:inset 0 0 0 2px var(--gold);color:var(--gold-t)}'
-    + '.ag-sd.today.sel b{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--gold);color:#fff}';
+    + '.ag-sd.today.sel b{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--gold);color:#fff}'
+    // לוח החודש: מילה לכל אירוע במקום נקודה
+    + '.ag-grid .ag-cell{aspect-ratio:auto;min-height:76px;justify-content:flex-start;padding:4px 1px 3px;gap:3px;overflow:hidden}'
+    + '.ag-mev{display:flex;flex-direction:column;gap:2px;width:100%;min-width:0}'
+    + '.ag-mev i{display:block;font-style:normal;font-size:10px;line-height:14px;padding:0 3px;border-radius:4px;white-space:nowrap;overflow:hidden;text-align:center;color:var(--ink);background:var(--fill);background:color-mix(in srgb,var(--pc) 30%,transparent)}'
+    + '.ag-mev i.dn{opacity:.45;text-decoration:line-through}'
+    + '.ag-mev em{font-size:10px;line-height:12px;font-style:normal;color:var(--ink3)}';
   document.head.appendChild(st);
   document.addEventListener('click', (e) => {
     const b = e.target.closest?.('.ag-sd');
@@ -234,14 +240,16 @@ export function monthHTML(s, iso, filter, cat = '') {
   let cells = '';
   for (let d = start; d <= last || dateOf(d).getDay() !== 0; d = addDays(d, 1)) {
     const its = items.filter((x) => x.date === d);
-    const dots = its.slice(0, 4).map((x) => `<i class="${ownerCls(x.owner, names)}${x.kind === 'task' || x.kind === 'step' ? ' sq' : ''}"></i>`).join('');
+    // מילה אחת מכל אירוע (המילה הראשונה בכותרת), בצבע של מי שהוא שלו
+    const word = (t) => (String(t || '').trim().split(/\s+/)[0] || '').replace(/[:,.\-–]+$/, '');
+    const words = its.slice(0, 3).map((x) => `<i class="${ownerCls(x.owner, names)}${x.done ? ' dn' : ''}" title="${esc(x.title)}">${esc(word(x.title))}</i>`).join('');
     cells += `<button class="ag-cell ${d.slice(0, 7) !== ym ? 'out' : ''} ${d === today ? 'today' : ''} ${d === iso ? 'sel' : ''}" data-day="${d}">
-      <span class="n">${+d.slice(8)}</span><span class="dots">${dots}${its.length > 4 ? '<em>+</em>' : ''}</span></button>`;
+      <span class="n">${+d.slice(8)}</span><span class="ag-mev">${words}${its.length > 3 ? `<em dir="ltr">+${its.length - 3}</em>` : ''}</span></button>`;
   }
   const sel = itemsInRange(s, iso, iso).filter(pick(filter, cat));
   return `<section class="card" style="padding:10px">
       <div class="ag-grid">${DOW.map((d) => `<span class="ag-dow">${d}</span>`).join('')}${cells}</div>
-      <div class="legend" style="margin-top:8px">${names.map((n) => `<span><i class="${ownerCls(n, names)}"></i>${esc(n)}</span>`).join('')}<span><i class="o0"></i>${BOTH}</span><span><i class="o0 sq"></i>משימה</span></div>
+      <div class="legend" style="margin-top:8px">${names.map((n) => `<span><i class="${ownerCls(n, names)}"></i>${esc(n)}</span>`).join('')}<span><i class="o0"></i>${BOTH}</span></div>
     </section>
     <div class="section-title ag-seltitle"><span>${dayTitle(iso)}</span><button class="link" data-day="${iso}">ליום ›</button></div>
     <section class="card ag-day">${sel.length ? `<div class="ag-list">${sel.map((x) => row(x, names)).join('')}</div><button class="ag-addline" data-add="${iso}">+ אירוע ביום הזה</button>` : emptyDay(iso)}</section>`;
