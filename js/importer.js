@@ -116,7 +116,9 @@ export async function prepareImport(state, files) {
     catch (e) {
       report.warnings.push(e.message === 'old_xls'
         ? `${file.name}: קובץ Excel ישן (xls בינארי). פתחו אותו ושמרו כ-xlsx או CSV, או הורידו שוב בפורמט אחר.`
-        : e.message === 'pdf' ? `${file.name}: PDF לא נתמך בייבוא. הורידו Excel מהבנק/מקס.` : `${file.name}: לא הצלחתי לקרוא (${e.message}).`);
+        : e.message === 'pdf_scan' ? `${file.name}: ה-PDF הזה הוא תמונה סרוקה, בלי טקסט. הורידו מהבנק/מקס דוח PDF רגיל או Excel.`
+        : /pdf|Invalid PDF|password/i.test(e.message) ? `${file.name}: לא הצלחתי לקרוא את ה-PDF (${e.message}). נסו Excel מהבנק/מקס.`
+        : `${file.name}: לא הצלחתי לקרוא (${e.message}).`);
       continue;
     }
     let fileRows = 0, kind = null;

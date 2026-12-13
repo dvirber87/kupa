@@ -6,9 +6,9 @@ export async function readTable(file) {
   const head = String.fromCharCode(...buf.slice(0, 8));
   if (buf[0] === 0x50 && buf[1] === 0x4b) return readXlsx(buf);              // xlsx (zip)
   if (buf[0] === 0xd0 && buf[1] === 0xcf) throw new Error('old_xls');        // xls בינארי ישן
+  if (head.startsWith('%PDF')) return (await import('./pdftable.js')).readPdf(buf); // נטען רק כשצריך
   const text = decodeText(buf);
   if (/<table|<tr|<html/i.test(text.slice(0, 5000)) || /<table/i.test(text)) return readHtml(text);
-  if (head.startsWith('%PDF')) throw new Error('pdf');
   return [{ name: file.name, rows: parseCsv(text) }];
 }
 
@@ -80,31 +80,33 @@ const colIndex = (ref) => { let n = 0; for (const ch of ref.replace(/\d+/g, ''))
 async function readXlsx(buf) {
   const z = await unzip(buf);
   const xml = (s) => new DOMParser().parseFromString(s, 'application/xml');
+  // תגיות עם או בלי קידומת (x:row / row) – יש מייצאים שכותבים כך ויש כך
+  const tags = (node, name) => node.getElementsByTagNameNS('*', name);
   const shared = [];
   const ss = await z.read('xl/sharedStrings.xml');
-  if (ss) for (const si of xml(ss).getElementsByTagName('si')) shared.push([...si.getElementsByTagName('t')].map((t) => t.textContent).join(''));
+  if (ss) for (const si of tags(xml(ss), 'si')) shared.push([...tags(si, 't')].map((t) => t.textContent).join(''));
   const wb = xml(await z.read('xl/workbook.xml'));
   const rels = xml(await z.read('xl/_rels/workbook.xml.rels'));
   const relMap = {};
-  for (const r of rels.getElementsByTagName('Relationship')) relMap[r.getAttribute('Id')] = r.getAttribute('Target');
+  for (const r of tags(rels, 'Relationship')) relMap[r.getAttribute('Id')] = r.getAttribute('Target');
   const sheets = [];
-  for (const sh of wb.getElementsByTagName('sheet')) {
+  for (const sh of tags(wb, 'sheet')) {
     const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
     let target = relMap[rid] || '';
-    target = target.replace(/^\/?xl\//, '');
+    target = target.replace(/^\/?xl\//, '').replace(/^\//, '');
     const text = await z.read('xl/' + target);
     if (!text) continue;
     const doc = xml(text);
     const rows = [];
-    for (const r of doc.getElementsByTagName('row')) {
+    for (const r of tags(doc, 'row')) {
       const row = [];
-      for (const c of r.getElementsByTagName('c')) {
+      for (const c of tags(r, 'c')) {
         const idx = colIndex(c.getAttribute('r') || 'A1');
         const t = c.getAttribute('t');
-        const v = c.getElementsByTagName('v')[0]?.textContent ?? '';
+        const v = tags(c, 'v')[0]?.textContent ?? '';
         let val;
         if (t === 's') val = shared[Number(v)] ?? '';
-        else if (t === 'inlineStr') val = [...c.getElementsByTagName('t')].map((x) => x.textContent).join('');
+        else if (t === 'inlineStr') val = [...tags(c, 't')].map((x) => x.textContent).join('');
         else if (t === 'str' || t === 'b') val = v;
         else val = v === '' ? '' : Number(v);
         row[idx] = val;
