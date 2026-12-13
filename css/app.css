@@ -705,3 +705,11 @@ svg.chart { height: auto; stroke: none; fill: none; stroke-width: 1; }
   color: var(--ink); background: var(--fill); background: color-mix(in srgb, var(--pc) 30%, transparent); }
 .ag-mev i.dn { opacity: .45; text-decoration: line-through; }
 .ag-mev em { font-size: 10px; line-height: 12px; font-style: normal; color: var(--ink3); }
+
+/* ===== כרטיס היום 13/12 ב': כותרת = נשאר החודש, היום בקטן, הפרדה לפני מצב הקצב ===== */
+.today-day { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin: -6px 0 10px; font-size: 13px; color: var(--ink2); }
+.td-pill { display: inline-flex; align-items: baseline; gap: 5px; padding: 4px 11px; border-radius: 99px; background: color-mix(in srgb, var(--gold) 14%, transparent); color: var(--gold-t); font-size: 13px; }
+.td-pill b { font-size: 15px; font-weight: 700; }
+.today-why { margin: 0 0 14px; font-size: 13px; color: var(--ink2); }
+.pace-st { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink2); }
+.pace-st b { font-weight: 600; color: var(--ink); }
