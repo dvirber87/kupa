@@ -713,3 +713,15 @@ svg.chart { height: auto; stroke: none; fill: none; stroke-width: 1; }
 .today-why { margin: 0 0 14px; font-size: 13px; color: var(--ink2); }
 .pace-st { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink2); }
 .pace-st b { font-weight: 600; color: var(--ink); }
+/* ---------- לוז: אירוע של כמה ימים = פס רציף בלוח החודש ---------- */
+.ag-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.ag-grid .ag-cell { overflow: visible; }
+.ag-mev i.ag-span { display: block; height: 14px; font-size: 10px; line-height: 14px; padding: 0 4px; text-align: right; white-space: nowrap; overflow: hidden;
+  border-radius: 0; margin-inline: -4px; position: relative; z-index: 1; color: var(--ink);
+  background: var(--fill); background: color-mix(in srgb, var(--pc) 34%, var(--card)); }
+.ag-mev i.ag-span.s { margin-inline-start: 0; border-start-start-radius: 4px; border-end-start-radius: 4px; }
+.ag-mev i.ag-span.e { margin-inline-end: 0; border-start-end-radius: 4px; border-end-end-radius: 4px; }
+.ag-mev i.ag-span.gap { background: none; }
+.ev-dates { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; }
+.ev-dates span { color: var(--ink2); font-size: 14px; }
+.ev-times[hidden] { display: none; }
