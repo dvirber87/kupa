@@ -104,23 +104,31 @@ function home(s) {
   const tone = pace.status === 'good' ? 'ok' : pace.status === 'close' ? 'mid' : 'low';
   const others = Math.min(4, tips.length - 1);
   const ns = goals.nextStep(s);
+  // על מה "השוטף": שלושת הנושאים הגדולים בתקציב המשתנה, בשפה פשוטה ("סופר ומזון" → "סופר")
+  const shotef = s.categories.filter((c) => !c.deleted && c.group === 'variable' && c.budget > 0).sort((a, b) => b.budget - a.budget).slice(0, 3).map((c) => c.name.split(/ ו| –/)[0]);
+  const perDay = pace.env.left > 0 && tp.daysLeft > 1;
+  const ringColors = ['var(--ok)', 'var(--gold)', '#8e7cc3'];
 
   view.innerHTML = `
     <div class="hello"><div>${hello}${config.me ? `, ${esc(config.me)}` : ''}</div><span>${fmtDate(todayISO())}</span></div>
 
     <section class="card today tone-${tone}" data-act="money" role="button">
-      <div class="today-k">${pace.env.left > 0 && tp.daysLeft > 1 ? 'אפשר להוציא היום' : 'נשאר לשוטף החודש'}</div>
-      <div class="today-v">${money(pace.env.left > 0 && tp.daysLeft > 1 ? tp.perDay : pace.env.left)}</div>
+      <div class="today-k">${perDay ? 'אפשר להוציא היום' : 'נשאר לשוטף החודש'}</div>
+      <div class="today-v">${money(perDay ? tp.perDay : pace.env.left)}</div>
+      <div class="today-why">${perDay ? `על קניות שוטפות – ${esc(shotef.join(', '))} וכו׳. אם לא עוברים את זה כל יום, התקציב של החודש מספיק עד הסוף.` : pace.env.left > 0 ? 'זה מה שנשאר לקניות שוטפות עד סוף החודש.' : 'התקציב לקניות שוטפות נגמר החודש. מה שנשאר – רק הכרחי.'}</div>
       <div class="pace-bar" aria-hidden="true"><span style="width:${spentPct}%"></span><i style="right:${dayPct}%"></i></div>
-      <div class="today-s"><span>${esc(paceTxt)}</span><span>${pace.env.left > 0 ? `נשאר ${nis(pace.env.left)} · ${tp.daysLeft} ימים` : ''}</span></div>
+      <div class="pace-l"><span>יצא ${nis(pace.env.spent)} מתוך ${nis(pace.env.budget)}</span><span>${pace.env.left > 0 ? `נשאר ${nis(pace.env.left)} ל-${tp.daysLeft} ימים` : ''}</span></div>
+      <div class="pace-st"><i class="${tone}"></i><span>${esc(paceTxt)}${pace.status !== 'over' ? ` · לפי התכנון, עד היום היה אמור לצאת ${nis(pace.planned)}` : ''}</span></div>
       ${streak >= 2 ? `<div class="streak">${streak} ימים ברצף בתוך הקצב</div>` : ''}
     </section>
 
-    <div class="sec-h"><span>הצנצנות שלנו</span><button class="link" data-act="goals">כל המטרות ›</button></div>
-    <section class="jars">
-      ${jars.map((j) => `<button class="jar-c" data-jar="${j.id}">
-        <div class="jar" aria-hidden="true"><span style="height:${Math.max(4, Math.round(j.pct * 100))}%;width:${Math.max(2, Math.round(j.pct * 100))}%"></span></div>
-        <b>${esc(j.name)}</b><small>${Math.round(j.pct * 100)}%</small><small class="muted">${esc(j.sub)}</small></button>`).join('')}
+    <button class="card bal-row" data-act="balances"><span>בעו"ש עכשיו</span><b class="${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</b><small>נכון ל-${fmtDate(chk.asOf)} ›</small></button>
+
+    <div class="sec-h"><span>המטרות שלנו</span><button class="link" data-act="goals">הכול ›</button></div>
+    <section class="goal-rings">
+      ${jars.map((j, i) => `<button class="gr" data-jar="${j.id}">
+        <span class="gr-ring" style="--p:${Math.round(j.pct * 100)};--c:${ringColors[i % 3]}"><b>${Math.round(j.pct * 100)}%</b></span>
+        <span class="gr-n">${esc(j.name)}</span><small>${j.id === 'cushion' ? esc(j.sub) : `${nis(j.amount)} מתוך ${nis(j.target)}`}</small></button>`).join('')}
     </section>
 
     ${ns ? `<button class="card next-goal" id="nextGoal"><span class="muted small">הצעד הבא</span><span class="ng-t">${ns.goal.icon || '🎯'} ${esc(ns.step.text)}</span><span class="muted small">${esc(ns.goal.name)}${ns.step.date ? ' · ' + fmtDate(ns.step.date) : ''} ›</span></button>` : ''}
@@ -140,10 +148,7 @@ function home(s) {
       <button class="btn block" data-tip="0">${esc(next.btn)}</button>
     </section>
 
-    <div class="quiet-row">
-      <button class="card quiet" data-act="balances"><span class="muted small">עו"ש · ${fmtDate(chk.asOf)}</span><b class="${chk.balance < 0 ? 'mid-t' : ''}">${money(chk.balance)}</b></button>
-      ${others > 0 ? `<button class="card quiet" id="moreTips"><span class="muted small">עוד לבדוק</span><b>${others} דברים ›</b></button>` : ''}
-    </div>
+    ${others > 0 ? `<button class="card bal-row" id="moreTips"><span>עוד דברים לבדוק</span><b>${others} ›</b></button>` : ''}
   `;
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); act(b.dataset.act); }));
   view.querySelectorAll('[data-jar]').forEach((b) => (b.onclick = () => (b.dataset.jar === 'cushion' ? ((futMode = 'plan'), go('future')) : openGoal(b.dataset.jar))));
@@ -758,16 +763,18 @@ function future(s) {
   const cover = calc.coverMonths(s);
 
   view.innerHTML = `${futSeg()}
-    <div class="section-title">כמה יהיה בחיסכון לחירום עד ${monthName(calc.horizonEnd(s))} ${sandbox ? '<span class="tag warn">מה-אם (לא נשמר)</span>' : ''}</div>
+    <div class="section-title">החיסכון לחירום בחודשים הקרובים ${sandbox ? '<span class="tag warn">מה-אם (לא נשמר)</span>' : ''}</div>
     <section class="card">
-      <div class="grid2" style="margin-bottom:10px">
-        <div class="kpi"><div class="k">הכי נמוך שזה יגיע</div><div class="v ${f.low.cushion < s.settings.floor ? 'warn-t' : 'ok-t'}">${money(f.low.cushion)}</div><div class="src">${monthName(f.low.ym)}</div></div>
-        <div class="kpi"><div class="k">הקו האדום</div><div class="v">${money(s.settings.floor)}</div><div class="src">${f.floorBreak ? 'יורדים מתחתיו ב' + monthName(f.floorBreak.ym) : 'לא יורדים מתחתיו ✓'}</div></div>
+      <div class="fc-say">
+        <div class="fc-line"><span class="fc-ic ${f.floorBreak ? 'bad' : 'ok'}">${f.floorBreak ? '!' : '✓'}</span><span>${f.floorBreak
+          ? `ב${monthName(f.floorBreak.ym)} החיסכון יורד <b>מתחת לקו האדום</b> (${money(s.settings.floor)}).`
+          : `החיסכון נשאר <b>מעל הקו האדום</b> (${money(s.settings.floor)}) בכל החודשים.`}</span></div>
+        <div class="fc-line"><span class="fc-ic">↓</span><span>החודש שבו יישאר הכי מעט: <b>${monthName(f.low.ym)}</b> – ${money(f.low.cushion)} בחיסכון.</span></div>
       </div>
       ${cushionChart(f.months, s.settings.floor, { compare: sandbox ? base.months : null })}
-      <div class="legend"><span><i style="background:var(--gold)"></i>${sandbox ? 'מה יקרה אם' : 'החיסכון בסוף כל חודש'}</span>${sandbox ? '<span><i style="background:var(--ink3)"></i>התוכנית</span>' : ''}<span><i style="background:var(--bad)"></i>קו אדום</span></div>
-      <div class="src" style="margin-top:6px">כל נקודה = כמה יהיה בחיסכון לחירום בסוף אותו חודש. נקודה אדומה = מתחת לקו האדום. היום יש בו מספיק ל-${cover.toFixed(1)} חודשים של הוצאות הכרחיות.</div>
-      <button class="link" id="fcTable" style="margin-top:6px">פירוט חודש-חודש ←</button>
+      <div class="legend"><span><i class="lg-bar" style="background:var(--ok)"></i>כמה יהיה בסוף החודש</span><span><i class="lg-bar" style="background:var(--bad)"></i>מתחת לקו האדום</span>${sandbox ? '<span><i class="lg-bar lg-ghost"></i>התוכנית בלי השינוי</span>' : ''}</div>
+      <div class="src" style="margin-top:8px">הקו האדום = הסכום שלא רוצים שהחיסכון לחירום ירד ממנו. החישוב כולל את כל מה שצפוי להיכנס ולצאת (משכורות, קבועות, שוטף, רכב, לידה). היום יש בחיסכון מספיק ל-${cover.toFixed(1)} חודשים של הוצאות הכרחיות.</div>
+      <button class="link" id="fcTable" style="margin-top:6px">פירוט חודש-חודש ›</button>
     </section>
 
     <div class="section-title">מה יקרה אם…</div>

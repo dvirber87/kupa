@@ -1,32 +1,32 @@
-// גרף הכרית: קו תחזית מול קו הרצפה. SVG פשוט, נראה טוב בבהיר ובכהה.
+// גרף החיסכון לחירום: עמודה לכל חודש (כמה יהיה בסוף החודש) מול הקו האדום. SVG פשוט, נראה טוב בבהיר ובכהה.
 import { monthName, nis } from './util.js';
 
 export function cushionChart(months, floor, { compare } = {}) {
-  const W = 340, H = 170, pl = 22, pr = 44, pt = 12, pb = 24;
+  const W = 340, H = 200, pl = 6, pr = 6, pt = 24, pb = 22;
   const vals = months.map((m) => m.cushion).concat(compare ? compare.map((m) => m.cushion) : [], [floor, 0]);
-  const max = Math.max(...vals) * 1.08, min = Math.min(0, ...vals);
-  const x = (i) => pl + (i * (W - pl - pr)) / Math.max(1, months.length - 1);
+  const max = Math.max(...vals) * 1.12, min = Math.min(0, ...vals);
+  const n = months.length;
+  const slot = (W - pl - pr) / Math.max(1, n);
+  const bw = Math.min(28, slot * 0.58);
+  const cx = (i) => W - pr - slot * (i + 0.5); // מימין לשמאל: החודש הראשון בצד ימין
   const y = (v) => pt + ((max - v) * (H - pt - pb)) / (max - min || 1);
-  const path = (arr) => arr.map((m, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(m.cushion).toFixed(1)}`).join(' ');
-  const area = `${path(months)} L${x(months.length - 1)},${y(min)} L${x(0)},${y(min)} Z`;
-  const ticks = months.map((m, i) => (i % 2 === 0 ? `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${monthName(m.ym, true)}</text>` : '')).join('');
   const low = months.reduce((a, m, i) => (m.cushion < a.v ? { v: m.cushion, i } : a), { v: Infinity, i: 0 });
+  const bar = (v, i, cls) => {
+    const top = Math.min(y(v), y(0)), h = Math.max(2, Math.abs(y(v) - y(0)));
+    return `<rect class="${cls}" x="${(cx(i) - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="6"/>`;
+  };
+  // סכום מעל עמודה: רק בראשונה, בנמוכה ובאחרונה – כדי שלא יהיה צפוף
+  const show = new Set([0, low.i, n - 1]);
+  const k = (v) => (Math.abs(v) >= 100000 ? `₪${(v / 100000).toFixed(Math.abs(v) >= 1000000 ? 0 : 1)} אלף` : nis(v));
   return `
-  <svg class="chart" style="direction:ltr" viewBox="0 0 ${W} ${H}" role="img" aria-label="כמה יהיה בחיסכון לחירום בכל חודש, מול הקו האדום">
-    <defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="var(--gold)" stop-opacity=".35"/><stop offset="1" stop-color="var(--gold)" stop-opacity="0"/>
-    </linearGradient></defs>
-    <line x1="${pl}" x2="${W - pr}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>
-    <line x1="${pl}" x2="${W - pr}" y1="${y(floor)}" y2="${y(floor)}" stroke="var(--bad)" stroke-dasharray="4 4" stroke-width="1.4"/>
-    <text x="${W - pr + 4}" y="${y(floor) - 2}" style="fill:var(--bad)">קו אדום</text>
-    <text x="${W - pr + 4}" y="${y(floor) + 9}" style="fill:var(--bad)">${nis(floor)}</text>
-    <text x="${x(0) + 4}" y="${y(months[0].cushion) - 7}" text-anchor="start" style="fill:var(--ink2)">${nis(months[0].cushion)}</text>
-    <text x="${x(low.i)}" y="${y(low.v) - 9}" text-anchor="middle" style="fill:var(--bad);font-weight:700">${nis(low.v)}</text>
-    <path d="${area}" fill="url(#g1)"/>
-    ${compare ? `<path d="${path(compare)}" fill="none" stroke="var(--ink3)" stroke-width="1.6" stroke-dasharray="3 3"/>` : ''}
-    <path d="${path(months)}" fill="none" stroke="var(--gold)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
-    ${months.map((m, i) => `<circle cx="${x(i)}" cy="${y(m.cushion)}" r="${i === low.i ? 4.5 : 2.6}" style="fill:${m.cushion < floor ? 'var(--bad)' : 'var(--gold)'}"/>`).join('')}
-    ${ticks}
+  <svg class="chart" style="direction:ltr" viewBox="0 0 ${W} ${H}" role="img" aria-label="כמה יהיה בחיסכון לחירום בסוף כל חודש, מול הקו האדום">
+    <line x1="${pl}" x2="${W - pr}" y1="${y(0)}" y2="${y(0)}" style="stroke:var(--line)"/>
+    ${compare ? compare.map((m, i) => `<rect class="ghost" x="${(cx(i) - bw / 2 - 3).toFixed(1)}" y="${Math.min(y(m.cushion), y(0)).toFixed(1)}" width="${(bw + 6).toFixed(1)}" height="${Math.max(2, Math.abs(y(m.cushion) - y(0))).toFixed(1)}" rx="7"/>`).join('') : ''}
+    ${months.map((m, i) => bar(m.cushion, i, m.cushion < floor ? 'b-low' : 'b-ok')).join('')}
+    <line x1="${pl}" x2="${W - pr}" y1="${y(floor)}" y2="${y(floor)}" style="stroke:var(--bad)" stroke-dasharray="5 4" stroke-width="1.5"/>
+    <text class="t-red" direction="rtl" x="${pl}" y="${(y(floor) - 5).toFixed(1)}" text-anchor="end">קו אדום ${nis(floor)}</text>
+    ${months.map((m, i) => (show.has(i) ? `<text class="t-val ${i === low.i ? 't-low' : ''}" direction="rtl" x="${cx(i)}" y="${(Math.min(y(m.cushion), y(0)) - 6).toFixed(1)}" text-anchor="middle">${k(m.cushion)}</text>` : '')).join('')}
+    ${months.map((m, i) => `<text class="t-m" x="${cx(i)}" y="${H - 6}" text-anchor="middle">${monthName(m.ym, true).split(' ')[0]}</text>`).join('')}
   </svg>`;
 }
 
