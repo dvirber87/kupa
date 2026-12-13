@@ -1,9 +1,9 @@
 // Service worker: האפליקציה נפתחת גם בלי אינטרנט. הנתונים נשמרים בטלפון ומסתנכרנים כשיש רשת.
-const CACHE = 'kupa-v12';
+const CACHE = 'kupa-v13';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/util.js', 'js/seed.js', 'js/store.js', 'js/calc.js', 'js/agenda.js',
-  'js/importer.js', 'js/xlsx.js', 'js/advisor.js', 'js/charts.js', 'js/lock.js', 'js/goals.js',
+  'js/importer.js', 'js/xlsx.js', 'js/advisor.js', 'js/charts.js', 'js/lock.js', 'js/goals.js', 'js/pdftable.js',
   'icons/sprout.svg', 'icons/sprout-192.png', 'icons/sprout-512.png', 'icons/sprout-180.png'
 ];
 
