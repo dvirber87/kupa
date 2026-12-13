@@ -16,6 +16,7 @@ let moneyMonth = thisMonth();
 let taskFilter = 'open';
 let agMode = 'week'; // day | week | month | tasks – נפתח על השבוע הנוכחי
 let agLateOpen = false; // תיבת "באיחור" מקופלת עד שפותחים
+let agGapsAll = false; // להראות את כל הפערים ולא רק 2
 let agDate = todayISO();
 let agWho = '';
 let agCat = '';
@@ -478,9 +479,11 @@ function taskRow(t) {
   const tag = t.done ? '' : d == null ? '' : d < 0 ? `<span class="tag bad">באיחור ${-d} ימים</span>` : d === 0 ? '<span class="tag warn">היום</span>' : d <= 7 ? `<span class="tag warn">עוד ${d} ימים</span>` : `<span class="tag">${fmtDate(t.due)}</span>`;
   return `<div class="task ${t.done ? 'done' : ''}"><button class="check" data-done="${t.id}" aria-label="סימון כבוצע">${t.done ? '✓' : ''}</button>
     <div class="main" data-task="${t.id}" style="cursor:pointer;flex:1"><div class="t">${esc(t.title)}</div>
-    <div class="s muted small">${t.owner ? esc(t.owner) : ''}${t.area ? ' · ' + esc(t.area) : ''}${t.recurring ? ' · חודשי 🔁' : ''} ${tag}</div></div></div>`;
+    <div class="s muted small">${t.owner ? esc(t.owner) : ''}${t.area ? ' · ' + esc(t.area) : ''}${t.recurring ? ' · חודשי 🔁' : ''} ${tag}</div></div>
+    ${!t.done && (!t.owner || t.owner === ag.BOTH) ? `<button class="ag-take" data-take="t${t.id}">עליי</button>` : ''}</div>`;
 }
 function bindTasks(root) {
+  root.querySelectorAll('[data-take]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); takeItem(b.dataset.take); }));
   root.querySelectorAll('[data-done]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); toggleTask(b.dataset.done); }));
   root.querySelectorAll('[data-task]').forEach((b) => (b.onclick = () => openTask(b.dataset.task)));
 }
@@ -531,6 +534,11 @@ function agendaView(s) {
   const names = s.settings.names;
   const ready = connected();
   if (agMode !== 'tasks') refreshGoogle();
+  if (ready) ag.loadAhead(api).then((changed) => { if (changed && tab === 'agenda') render(); });
+  // תיאום: מה השתנה אצל הצד השני, ופערים
+  const changes = ag.changesSince(s, config.me);
+  ag.setFresh(changes.map((c) => c.ref));
+  const gapList = ag.gaps(s, config.me);
   const ws = ag.weekStart(agDate);
   const title = agMode === 'day' ? ag.dayTitle(agDate)
     : agMode === 'week' ? `${fmtDate(ws).slice(0, 5)} – ${fmtDate(ag.addDays(ws, 6)).slice(0, 5)}`
@@ -553,6 +561,7 @@ function agendaView(s) {
       <select class="in ag-catsel" id="agCatSel" aria-label="נושא">${[['', 'כל הנושאים'], ...ag.evCats(s).map((c) => [c, c])].map(([k, l]) => `<option value="${esc(k)}" ${agCat === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
     </div>
     ${gNote}
+    ${ag.pulseHTML(s, config.me, changes, gapList, agGapsAll)}
     ${ag.lateHTML(s, agWho, agLateOpen)}
     <div id="agBody">${agMode === 'day' ? ag.dayHTML(s, agDate, agWho, agCat) : agMode === 'week' ? ag.weekHTML(s, agDate, agWho, agCat) : ag.monthHTML(s, agDate, agWho, agCat)}</div>`}`;
   const body = $('#agBody');
@@ -560,6 +569,15 @@ function agendaView(s) {
   const late = $('#agLate');
   if (late) late.ontoggle = () => { agLateOpen = late.open; const h = late.querySelector('.ag-late-h'); if (h) h.textContent = late.open ? 'סגירה' : 'פתיחה'; };
   view.querySelectorAll('[data-tick]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); tickItem(b.dataset.tick); }));
+  view.querySelectorAll('[data-take]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); takeItem(b.dataset.take); }));
+  const nw = $('#agNew'); if (nw) nw.onclick = () => openChanges(changes);
+  view.querySelectorAll('[data-gapok]').forEach((b) => (b.onclick = () => { ag.gapOk(b.dataset.gapok); render(); }));
+  view.querySelectorAll('[data-gap]').forEach((b) => (b.onclick = () => {
+    const k = b.dataset.gap;
+    if (k === 'tasks') { agMode = 'tasks'; return render(); }
+    if (k) openAgendaItem(k);
+  }));
+  const ga = $('#agGapsAll'); if (ga) ga.onclick = () => { agGapsAll = true; render(); };
   view.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => openEvent(null, null, b.dataset.add)));
   view.querySelectorAll('[data-jump]').forEach((b) => (b.onclick = () => {
     const el = document.getElementById('ag-' + b.dataset.jump);
@@ -589,6 +607,30 @@ function tickItem(key) {
   const gid = k.slice(0, at), sid = k.slice(at + 1);
   update((st) => { const g = st.goals.find((y) => y.id === gid); const x = g && (g.steps || []).find((y) => y.id === sid); if (x) { x.done = true; touch(g); } });
   toast('כל הכבוד ✓');
+}
+
+/** "עליי": משימה או צעד של שנינו עוברים אליי, והצד השני רואה שזה סגור. */
+function takeItem(key) {
+  const me = config.me;
+  if (key[0] === 't') {
+    update((st) => { const t = st.tasks.find((x) => x.id === key.slice(1)); if (t) { t.owner = me; touch(t); } });
+  } else if (key[0] === 's') {
+    const k = key.slice(1); const at = k.lastIndexOf(':');
+    const gid = k.slice(0, at), sid = k.slice(at + 1);
+    update((st) => { const g = st.goals.find((y) => y.id === gid); const x = g && (g.steps || []).find((y) => y.id === sid); if (x) { x.owner = me; touch(g); } });
+  }
+  toast(`עכשיו זה על ${me} ✓`);
+}
+
+/** מה השתנה אצל הצד השני מאז "ראיתי". */
+function openChanges(list) {
+  openSheet(`<h3>מה חדש</h3>
+    <div class="ag-list">${list.map((c, i) => `<button class="ag-chg" data-chg="${i}"><b>${esc(c.title)}</b><span>${esc(c.who)} · ${esc(c.what)}${c.date ? ' · ' + fmtDate(c.date).slice(0, 5) : ''}</span></button>`).join('')}</div>
+    <button class="btn block" id="seenOk" style="margin-top:14px">ראיתי ✓</button>
+    <p class="src">אחרי "ראיתי" הרשימה מתאפסת, והנקודות על האירועים נעלמות.</p>`, (root) => {
+    root.querySelectorAll('[data-chg]').forEach((b) => (b.onclick = () => { const c = list[+b.dataset.chg]; if (c.key) { closeSheet(); openAgendaItem(c.key); } }));
+    $('#seenOk', root).onclick = () => { ag.markSeen(); closeSheet(); render(); };
+  });
 }
 
 function openAgendaItem(key) {
@@ -664,7 +706,7 @@ function openGEvent(g) {
       if (!data.date) return toast('חסר תאריך');
       if (data.start && data.end && data.end <= data.start) return toast('שעת הסיום לפני ההתחלה');
       res('שומר ביומן…');
-      try { await api('gupdate', { owner: g.owner, id: g.id, ...data }); done('נשמר ביומן Google ✓'); }
+      try { await api('gupdate', { owner: g.owner, id: g.id, ...data }); ag.noteMyGEdit(g.id); done('נשמר ביומן Google ✓'); }
       catch (e) { res('✗ ' + gErr(e, g.owner)); if (e.message === 'not_found') ag.loadGoogle(api, agDate, '', true).then(() => render()); }
     };
     $('#gdl', root).onclick = async () => {

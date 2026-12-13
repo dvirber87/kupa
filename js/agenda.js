@@ -48,6 +48,24 @@ export async function loadGoogle(api, iso, defaultOwner, force = false) {
   return true;
 }
 
+/* ---------------- 90 הימים הבאים (לפערים ול"חדש מאז") ---------------- */
+const AKEY = 'kupa.gcal.ahead.v1';
+const ahead = { from: '', events: [], at: 0, loading: false };
+try { Object.assign(ahead, JSON.parse(localStorage.getItem(AKEY) || '{}'), { loading: false }); } catch { /* ריק */ }
+export async function loadAhead(api, force = false) {
+  const from = todayISO();
+  if (ahead.loading || (!force && ahead.from === from && Date.now() - ahead.at < 10 * 60000)) return false;
+  ahead.loading = true;
+  try {
+    const r = await api('agenda', { from: addDays(from, -14), to: addDays(from, 90), defaultOwner: '' });
+    Object.assign(ahead, { from, events: r.events || [], at: Date.now() });
+    try { localStorage.setItem(AKEY, JSON.stringify(ahead)); } catch { /* לא קריטי */ }
+  } catch { ahead.at = Date.now(); } finally { ahead.loading = false; }
+  return true;
+}
+/** כל אירועי Google שידועים לטלפון (החודש המוצג + 90 הימים הבאים), בלי כפילויות. */
+const allG = () => { const m = new Map(); for (const g of [...ahead.events, ...gcal.events]) m.set(g.id, g); return [...m.values()]; };
+
 /* ---------------- איחוד הכול לרשימת פריטים ---------------- */
 /** מחזיר פריטים בטווח [from, to] (כולל): {key, kind, title, date, start, end, owner, place, ref, done} */
 export function itemsInRange(s, from, to) {
@@ -68,7 +86,7 @@ export function itemsInRange(s, from, to) {
     const multi = !e.repeat && e.dateEnd && e.dateEnd > e.date;
     for (const d of dates) out.push({ key: e.id + '@' + d, kind: 'event', title: e.title, date: d, start: multi ? '' : e.start || '', end: multi ? '' : e.end || '', owner: e.owner, place: e.place, ref: e.id, repeat: e.repeat, cat: e.cat || '', ...(multi ? { d1: e.date, d2: e.dateEnd } : {}) });
   }
-  for (const g of gcal.events) {
+  for (const g of allG()) {
     if (g.kupa && appIds.has(g.kupa)) continue; // נוצר בקופה – כבר מופיע
     const d1 = g.start.slice(0, 10); const d2 = g.end.slice(0, 10);
     for (let d = d1 < from ? from : d1; d <= d2 && d <= to; d = addDays(d, 1)) {
@@ -85,7 +103,7 @@ export function itemsInRange(s, from, to) {
     if (g.deleted) continue;
     for (const st of g.steps || []) {
       if (!st.date || st.date < from || st.date > to) continue;
-      out.push({ key: 's' + g.id + ':' + st.id, kind: 'step', title: st.text, date: st.date, start: '', end: '', owner: g.owner || BOTH, ref: st.id, done: st.done, area: '🎯 ' + g.name });
+      out.push({ key: 's' + g.id + ':' + st.id, kind: 'step', title: st.text, date: st.date, start: '', end: '', owner: st.owner || g.owner || BOTH, ref: st.id, done: st.done, area: '🎯 ' + g.name });
     }
   }
   return out.sort((a, b) => (a.date + (a.start || '')).localeCompare(b.date + (b.start || '')));
@@ -126,10 +144,12 @@ function row(it, names) {
   const who = it.owner || '';
   const src = (it.d1 ? ` · ${ddmm(it.d1)}–${ddmm(it.d2)}` : '')
     + (it.kind === 'gcal' ? ' · Google' : check ? (it.area ? ' · ' + esc(it.area) : '') : it.repeat === 'weekly' ? ' · כל שבוע 🔁' : '');
-  return `<button class="ag-row ${ownerCls(who, names)} ${it.done ? 'done' : ''}" data-it="${esc(it.key)}">
+  const row1 = `<button class="ag-row ${ownerCls(who, names)} ${it.done ? 'done' : ''} ${fresh.has(it.ref) ? 'nw' : ''}" data-it="${esc(it.key)}">
     <span class="ag-time">${time}</span>
     <span class="ag-main"><span class="t">${check && !it.late ? (it.done ? '✓ ' : '☐ ') : ''}${esc(it.title)}</span>
     <span class="s">${it.cat ? `<span class="ag-cat">${esc(it.cat)}</span>` : ''}${esc(who)}${it.place ? ' · 📍' + esc(it.place) : ''}${src}</span></span></button>`;
+  // משימה/צעד של "שנינו" בלי אחראי – כפתור "עליי"
+  return takeable(it) && !it.late ? `<div class="ag-trow">${row1}<button class="ag-take" data-take="${esc(it.key)}">עליי</button></div>` : row1;
 }
 
 /** משימות וצעדים שהתאריך שלהם עבר ולא סומנו. */
@@ -144,7 +164,7 @@ export function lateItems(s, filter = '') {
     if (g.deleted) continue;
     for (const st of g.steps || []) {
       if (st.done || !st.date || st.date >= today) continue;
-      out.push({ key: 's' + g.id + ':' + st.id, kind: 'step', title: st.text, date: st.date, owner: g.owner || BOTH, area: '🎯 ' + g.name, late: true });
+      out.push({ key: 's' + g.id + ':' + st.id, kind: 'step', title: st.text, date: st.date, owner: st.owner || g.owner || BOTH, area: '🎯 ' + g.name, late: true });
     }
   }
   return out.filter(byOwner(filter)).sort((a, b) => a.date.localeCompare(b.date));
@@ -157,7 +177,7 @@ export function lateHTML(s, filter, open) {
   if (!list.length) return '';
   return `<details class="ag-late" id="agLate" ${open ? 'open' : ''}>
     <summary><span class="ag-late-t">⏰ משימות באיחור</span><b class="ag-late-n">${list.length}</b><span class="ag-late-h">${open ? 'סגירה' : 'פתיחה'}</span></summary>
-    <div class="ag-list">${list.map((it) => `<div class="ag-lrow"><button class="ag-chk" data-tick="${esc(it.key)}" aria-label="סימון כבוצע"></button>${row(it, names)}</div>`).join('')}</div>
+    <div class="ag-list">${list.map((it) => `<div class="ag-lrow"><button class="ag-chk" data-tick="${esc(it.key)}" aria-label="סימון כבוצע"></button>${row(it, names)}${takeable(it) ? `<button class="ag-take" data-take="${esc(it.key)}">עליי</button>` : ''}</div>`).join('')}</div>
   </details>`;
 }
 
@@ -286,3 +306,116 @@ export function todayBrief(s) {
 /* ---------------- אירוע: שמירה ---------------- */
 export function newEvent(data) { return { id: 'e' + uid(), skip: [], ...data }; }
 export const occurrenceDay = (key) => key.split('@')[1];
+
+/* =====================================================================
+   תיאום בלי לדבר על זה: מה חדש מהצד השני, מי לוקח, ואיפה יש פער
+   ===================================================================== */
+const SEEN = 'kupa.agSeen.v1';
+const MINE = 'kupa.myGEdits.v1';
+const GAPS_OK = 'kupa.gapsOk.v1';
+const readJ = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || '') || d; } catch { return d; } };
+
+/** הפריטים שהשתנו אצל הצד השני – מסומנים בנקודה בלוז עד "ראיתי". */
+let fresh = new Set();
+export const setFresh = (refs) => { fresh = new Set(refs); };
+
+/** משימה או צעד של "שנינו" (או בלי אף אחד) שעוד לא בוצעו – אפשר ללחוץ "עליי". */
+export const takeable = (it) => (it.kind === 'task' || it.kind === 'step') && !it.done && (!it.owner || it.owner === BOTH);
+
+/** מתי סימנתי "ראיתי" בפעם האחרונה. בפעם הראשונה – עכשיו (לא מציפים בהיסטוריה). */
+export function seenAt() {
+  let v = localStorage.getItem(SEEN);
+  if (!v) { v = new Date().toISOString(); localStorage.setItem(SEEN, v); }
+  return v;
+}
+export const markSeen = () => localStorage.setItem(SEEN, new Date().toISOString());
+/** אירוע Google ששיניתי מהטלפון הזה – לא להציג לי אותו כ"שינוי של השני". */
+export function noteMyGEdit(id) { const m = readJ(MINE, {}); m[id] = Date.now(); try { localStorage.setItem(MINE, JSON.stringify(m)); } catch { /* לא קריטי */ } }
+
+/** מה השתנה אצל הצד השני מאז "ראיתי": אירועים, משימות, מטרות, ואירועי Google ביומן שלו/ה. */
+export function changesSince(s, me) {
+  const since = seenAt(); const sinceMs = Date.parse(since);
+  const out = [];
+  const other = (by) => by && by !== me;
+  for (const e of s.events || []) if (other(e.by) && (e.updatedAt || '') > since) out.push({ ref: e.id, key: e.deleted ? '' : e.id + '@' + e.date, who: e.by, title: e.title, date: e.date, what: e.deleted ? 'אירוע נמחק' : 'אירוע' });
+  for (const t of s.tasks || []) if (other(t.by) && (t.updatedAt || '') > since) out.push({ ref: t.id, key: t.deleted ? '' : 't' + t.id, who: t.by, title: t.title, date: t.due || '', what: t.deleted ? 'משימה נמחקה' : t.done ? 'משימה בוצעה ✓' : 'משימה' });
+  for (const g of s.goals || []) if (other(g.by) && (g.updatedAt || '') > since) out.push({ ref: g.id, key: '', who: g.by, title: '🎯 ' + g.name, date: '', what: g.deleted ? 'מטרה נמחקה' : 'מטרה' });
+  const mine = readJ(MINE, {});
+  for (const g of allG()) {
+    if (!g.upd || g.upd <= sinceMs || !other(g.owner)) continue;
+    if (mine[g.id] && Math.abs(g.upd - mine[g.id]) < 5 * 60000) continue; // אני שיניתי את זה
+    out.push({ ref: g.id, key: g.id + '@' + g.start.slice(0, 10), who: g.owner, title: g.title, date: g.start.slice(0, 10), what: 'ביומן Google' });
+  }
+  return out.sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
+}
+
+/** פערים בשבועיים-שלושה חודשים הקרובים. כל פער עם מזהה קבוע, כדי שאפשר לסמן "ידוע ✓". */
+export function gaps(s, me) {
+  const names = s.settings.names;
+  const today = todayISO();
+  const to14 = addDays(today, 14), to90 = addDays(today, 90);
+  const ok = new Set(readJ(GAPS_OK, []));
+  const out = [];
+  const days = (a, b) => Math.round((dateOf(b) - dateOf(a)) / DAY) + 1;
+
+  // 1. משימות וצעדים בלי אחראי, עד שבועיים קדימה (כולל באיחור)
+  const un = [];
+  for (const t of s.tasks || []) if (!t.deleted && !t.done && t.due && t.due <= to14 && (!t.owner || t.owner === BOTH)) un.push({ key: 't' + t.id, title: t.title, date: t.due });
+  for (const g of s.goals || []) if (!g.deleted) for (const st of g.steps || []) if (!st.done && st.date && st.date <= to14 && (st.owner || g.owner || BOTH) === BOTH) un.push({ key: 's' + g.id + ':' + st.id, title: st.text, date: st.date });
+  un.sort((a, b) => a.date.localeCompare(b.date));
+  if (un.length) out.push({ id: 'un:' + un.map((x) => x.key).join(','), icon: '🙋', go: un.length === 1 ? un[0].key : 'tasks',
+    text: un.length === 1 ? `בלי אחראי: ${un[0].title} (${ddmm(un[0].date)})` : `${un.length} משימות של "שנינו" בלי אחראי בשבועיים הקרובים` });
+
+  const items = itemsInRange(s, today, to90);
+
+  // 2. התנגשות אצל אותו אדם: שני אירועים עם שעה שחופפים
+  for (let d = today; d <= to14; d = addDays(d, 1)) {
+    for (const p of names) {
+      const t = items.filter((x) => x.date === d && x.start && x.kind !== 'task' && (x.owner === p || x.owner === BOTH)).sort((a, b) => a.start.localeCompare(b.start));
+      for (let i = 1; i < t.length; i++) {
+        const prevEnd = t[i - 1].end || fromMin(toMin(t[i - 1].start) + 60);
+        if (t[i].start < prevEnd) out.push({ id: 'cf:' + t[i - 1].key + '|' + t[i].key, icon: '⚡', go: t[i].key, text: `התנגשות אצל ${p}, ${dayTitle(d).split(',')[0]} ${ddmm(d)}: ${t[i - 1].title} ו${t[i].title}` });
+      }
+    }
+  }
+
+  // 3. תקופה של כמה ימים (3+) של אחד מאיתנו – ומה נופל בתוכה
+  const seenRef = new Set(); const periods = [];
+  for (const x of items) {
+    if (!x.d1 || seenRef.has(x.ref) || !names.includes(x.owner) || x.d2 < today) continue;
+    seenRef.add(x.ref);
+    const n = days(x.d1, x.d2);
+    if (n < 3) continue;
+    periods.push(x);
+    if (x.d1 > addDays(today, 30) && !(s.settings.dueDate && s.settings.dueDate >= x.d1 && s.settings.dueDate <= x.d2)) continue; // רחוק מדי – עוד לא מטרידים
+    const inside = items.filter((y) => (y.kind === 'task' || y.kind === 'step') && !y.done && y.owner === x.owner && y.date >= x.d1 && y.date <= x.d2).length;
+    const birth = s.settings.dueDate && s.settings.dueDate >= x.d1 && s.settings.dueDate <= x.d2;
+    out.push({ id: 'pd:' + x.ref + ':' + x.d1 + ':' + x.d2 + ':' + inside, icon: birth ? '👶' : '🗓', go: x.key,
+      text: `${x.title} (${x.owner})`, when: `${rng(x.d1, x.d2)} · ${n} ימים`
+        + (birth ? ' – כולל את תאריך הלידה!' : '')
+        + (inside ? ` · ${inside} משימות של ${x.owner} נופלות בתקופה הזו` : '') });
+  }
+  // 4. שנינו לא זמינים באותם ימים
+  for (let i = 0; i < periods.length; i++) for (let j = i + 1; j < periods.length; j++) {
+    const a = periods[i], b = periods[j];
+    if (a.owner === b.owner) continue;
+    const s1 = a.d1 > b.d1 ? a.d1 : b.d1, e1 = a.d2 < b.d2 ? a.d2 : b.d2;
+    if (s1 <= e1) out.push({ id: 'bo:' + a.ref + '|' + b.ref, icon: '⚠️', go: a.key, text: `שניכם תפוסים: ${a.title} / ${b.title}`, when: rng(s1, e1) });
+  }
+  return out.filter((g) => !ok.has(g.id));
+}
+/** טווח תאריכים שלא מתהפך בתוך משפט בעברית */
+const rng = (a, b) => '\u2066' + ddmm(a) + '–' + ddmm(b) + '\u2069';
+export function gapOk(id) { const a = readJ(GAPS_OK, []); a.push(id); try { localStorage.setItem(GAPS_OK, JSON.stringify(a.slice(-200))); } catch { /* לא קריטי */ } }
+
+/** כרטיס "תיאום" בראש הלוז: שורה של מה חדש + עד 2 פערים. ריק אם אין כלום. */
+export function pulseHTML(s, me, changes, gapList, showAll) {
+  if (!changes.length && !gapList.length) return '';
+  const whoNew = [...new Set(changes.map((c) => c.who))].join(' ו');
+  const shown = showAll ? gapList : gapList.slice(0, 2);
+  return `<section class="ag-pulse">
+    ${changes.length ? `<button class="ag-new" id="agNew"><i></i><b>${changes.length} ${changes.length === 1 ? 'שינוי' : 'שינויים'} של ${esc(whoNew)}</b><span>מאז הפעם הקודמת ›</span></button>` : ''}
+    ${shown.map((g) => `<div class="ag-gap"><button class="ag-gt" data-gap="${esc(g.go || '')}">${g.icon} ${esc(g.text)}${g.when ? `<small>${esc(g.when)}</small>` : ''}</button><button class="ag-gx" data-gapok="${esc(g.id)}" aria-label="ידוע, להסתיר">✓</button></div>`).join('')}
+    ${gapList.length > 2 && !showAll ? `<button class="ag-more" id="agGapsAll">עוד ${gapList.length - 2} ›</button>` : ''}
+  </section>`;
+}
