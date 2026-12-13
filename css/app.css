@@ -725,3 +725,26 @@ svg.chart { height: auto; stroke: none; fill: none; stroke-width: 1; }
 .ev-dates { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; }
 .ev-dates span { color: var(--ink2); font-size: 14px; }
 .ev-times[hidden] { display: none; }
+/* ---------- לוז: תיאום זוגי – מה חדש, פערים, "עליי" ---------- */
+.ag-pulse { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+.ag-pulse:empty { display: none; }
+.ag-new { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 12px; border: 0; border-radius: 12px; font: inherit; text-align: right; cursor: pointer;
+  color: var(--ink); background: var(--fill); background: color-mix(in srgb, var(--gold) 14%, var(--card)); }
+.ag-new i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); }
+.ag-new b { font-weight: 600; font-size: 14px; }
+.ag-new span { margin-inline-start: auto; font-size: 12px; color: var(--ink2); }
+.ag-gap { display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 0; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
+.ag-gt { flex: 1; min-width: 0; padding: 7px 8px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: right; cursor: pointer; }
+.ag-gx { flex: none; width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: var(--ink3); font-size: 14px; cursor: pointer; }
+.ag-more { align-self: flex-start; padding: 2px 6px; border: 0; background: none; color: var(--ink2); font: inherit; font-size: 12px; cursor: pointer; }
+.ag-trow { display: flex; align-items: center; gap: 6px; }
+.ag-trow .ag-row { flex: 1; min-width: 0; }
+.ag-take { flex: none; padding: 5px 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); color: var(--ink2); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.ag-take:active { background: var(--fill); }
+.task .ag-take { align-self: center; }
+.ag-row.nw { position: relative; }
+.ag-row.nw::after { content: ""; position: absolute; top: 8px; inset-inline-end: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
+.ag-chg { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 10px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: right; cursor: pointer; }
+.ag-chg b { font-weight: 600; font-size: 14px; }
+.ag-chg span { font-size: 12px; color: var(--ink2); }
+.ag-gt small { display: block; margin-top: 2px; font-size: 12px; color: var(--ink2); direction: rtl; unicode-bidi: plaintext; }
