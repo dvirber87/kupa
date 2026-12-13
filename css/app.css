@@ -548,3 +548,105 @@ body.is-covered #view,body.is-covered .tabbar,body.is-covered #sheet{visibility:
 .ag-cat { background: rgba(224, 108, 0, 0.12); color: var(--gold-t); }
 .ag-cell.sel { background: rgba(224, 108, 0, 0.1); }
 .btn.ghost, :root[data-theme='light'] .btn.ghost { background: var(--fill); color: var(--gold-t); }
+
+/* =====================================================================
+   לוז כמו יומן (13/12/2026): צבע לכל אחד, בלוקים צבועים, פס שבוע,
+   תיבת "באיחור" מקופלת, וטופס אירוע מסודר בלי גלישה של שדות באייפון.
+   ===================================================================== */
+:root { --p1: #4D8DFF; --p2: #C77DFF; --p0: #2EC4A6; }                 /* כהה: דביר כחול, נעם סגול, שנינו טורקיז */
+:root[data-theme='light'] { --p1: #1F6FEB; --p2: #9B3FD6; --p0: #0E9F86; }
+.o1 { --pc: var(--p1); } .o2 { --pc: var(--p2); } .o0 { --pc: var(--p0); }
+
+/* מסננים: מי + נושא בשורה אחת */
+.ag-filters { display: flex; gap: 8px; align-items: center; margin: 10px 0 4px; }
+.ag-who { display: flex; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ag-who::-webkit-scrollbar { display: none; }
+.ag-who .chip { display: inline-flex; align-items: center; gap: 6px; }
+.ag-who .chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--pc); }
+.ag-who .chip.on.o1, .ag-who .chip.on.o2 { background: var(--pc); color: #fff; }
+.ag-who .chip.on i { background: #fff; }
+.ag-catsel { width: auto; max-width: 42%; flex: none; padding: 7px 10px; font-size: 14px; border-radius: 9px; min-width: 0; }
+
+/* פריט בלוז = בלוק צבוע */
+.ag-list { display: flex; flex-direction: column; gap: 6px; padding: 0; }
+.ag-row { gap: 10px; padding: 8px 10px; border: 0; border-radius: 10px; border-inline-start: 4px solid var(--pc);
+  background: var(--fill); background: color-mix(in srgb, var(--pc) 13%, transparent); }
+.ag-row:last-child { border-bottom: 0; }
+.ag-bar { display: none; }
+.ag-time { width: 46px; }
+.ag-row.done { opacity: .55; }
+
+/* פס השבוע */
+.ag-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; background: var(--card); border-radius: var(--radius); padding: 8px 6px; margin: 8px 0 12px; position: sticky; top: calc(env(safe-area-inset-top) + 52px); z-index: 5; }
+.ag-sd { border: 0; background: none; color: var(--ink); font: inherit; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; border-radius: 10px; cursor: pointer; min-width: 0; }
+.ag-sd span:first-child { font-size: 11px; color: var(--ink2); }
+.ag-sd b { font-size: 17px; font-weight: 600; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; }
+.ag-sd.today b { background: var(--gold); color: #fff; }
+.ag-sd.past { opacity: .45; }
+.ag-sd .dots { display: flex; gap: 2px; height: 6px; }
+.ag-sd .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--pc); }
+
+/* כרטיס יום */
+.ag-day { padding: 12px 12px 10px; scroll-margin-top: 140px; }
+.ag-day.today { box-shadow: inset 0 0 0 1.5px var(--gold); border-color: transparent; }
+.ag-day.past { opacity: .6; }
+.ag-dayhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 0 8px; cursor: default; }
+.ag-dname { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: right; display: flex; align-items: center; gap: 8px; padding: 0; cursor: pointer; }
+.ag-dname b { font-size: 16px; font-weight: 600; }
+.ag-now { font-size: 11px; font-weight: 700; color: #fff; background: var(--gold); border-radius: 99px; padding: 2px 8px; }
+.ag-add { width: 32px; height: 32px; flex: none; border: 0; border-radius: 50%; background: var(--fill); color: var(--gold-t); font-size: 22px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0 0 2px; }
+.ag-emptyday { width: 100%; border: 1px dashed var(--line); background: none; color: var(--ink3); font: inherit; font-size: 14px; border-radius: 10px; padding: 10px; cursor: pointer; text-align: center; }
+.ag-addline { width: 100%; border: 0; background: none; color: var(--gold-t); font: inherit; font-size: 14px; padding: 10px 0 2px; cursor: pointer; text-align: right; }
+.ag-seltitle { display: flex; justify-content: space-between; align-items: center; }
+
+/* תיבת "באיחור" */
+.ag-late { background: var(--card); border-radius: var(--radius); margin: 8px 0 10px; padding: 0 12px; box-shadow: inset 0 0 0 1px rgba(255, 69, 58, .25); }
+.ag-late summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 12px 0; cursor: pointer; }
+.ag-late summary::-webkit-details-marker { display: none; }
+.ag-late-t { flex: 1; font-size: 15px; font-weight: 600; }
+.ag-late-n { background: var(--bad); color: #fff; border-radius: 99px; min-width: 24px; height: 24px; display: grid; place-items: center; font-size: 13px; padding: 0 7px; }
+.ag-late-h { font-size: 13px; color: var(--gold-t); }
+.ag-late[open] { padding-bottom: 12px; }
+.ag-lrow { display: flex; align-items: center; gap: 8px; }
+.ag-lrow .ag-row { flex: 1; min-width: 0; }
+.ag-chk { width: 26px; height: 26px; flex: none; border-radius: 50%; border: 1.5px solid var(--ink3); background: none; cursor: pointer; padding: 0; }
+.ag-chk:active { background: var(--ok); border-color: var(--ok); }
+
+/* סיכום שעות – מקופל */
+.ag-week-sum summary { cursor: pointer; font-size: 14px; color: var(--ink2); list-style: none; }
+.ag-week-sum summary::-webkit-details-marker { display: none; }
+.ag-week-sum summary::after { content: ' ›'; }
+.ag-week-sum[open] summary { margin-bottom: 8px; }
+
+/* חלונית תחתונה: לא נגללת מאחור, לא גולשת לרוחב */
+body.sheet-open { overflow: hidden; }
+.sheet-panel { overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.grid2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.grid2 > * { min-width: 0; }
+.sheet .in { min-width: 0; max-width: 100%; }
+.sheet input[type=date].in, .sheet input[type=time].in { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-height: 46px; line-height: 22px; text-align: right; }
+.sheet input[type=date]::-webkit-date-and-time-value, .sheet input[type=time]::-webkit-date-and-time-value { text-align: right; }
+
+/* טופס אירוע: העיקר בולט, השאר בהרחבה */
+.ev-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.ev-head h3 { margin: 4px 0 0; }
+.ev-title { font-size: 19px; font-weight: 600; padding: 14px; }
+.ev-who { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ev-who button { border: 0; border-radius: 10px; background: var(--fill); color: var(--ink); font: inherit; font-size: 15px; padding: 10px 6px; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; min-width: 0; }
+.ev-who button i { width: 9px; height: 9px; border-radius: 50%; background: var(--pc); flex: none; }
+.ev-who button.on { background: var(--pc); color: #fff; font-weight: 600; }
+.ev-who button.on i { background: #fff; }
+.ev-when { display: flex; flex-direction: column; gap: 8px; }
+.ev-times { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; }
+.ev-times span { color: var(--ink2); font-size: 14px; }
+.ev-hint { margin: 6px 2px 0; }
+.ev-more { margin-top: 14px; background: var(--card); border-radius: 12px; padding: 0 12px; }
+.ev-more summary { list-style: none; padding: 12px 0; cursor: pointer; color: var(--gold-t); font-size: 15px; }
+.ev-more summary::-webkit-details-marker { display: none; }
+.ev-more summary::before { content: '＋ '; }
+.ev-more[open] summary::before { content: '－ '; }
+.ev-more[open] { padding-bottom: 12px; }
+.ev-more label.f:first-of-type { margin-top: 0; }
+.ev-check { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--ink2); margin: 14px 2px 0; }
+.ev-actions { display: flex; gap: 8px; margin-top: 16px; }
+.ev-actions .btn.danger { flex: none; }
