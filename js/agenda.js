@@ -104,6 +104,20 @@ export function freeTogether(items, iso) {
 }
 
 /* ---------------- תצוגות ---------------- */
+// בפס השבוע: היום שנלחץ מקבל טבעת כתומה (לא מלאה). רק בדף, בלי לשמור.
+// (הסגנון כאן ולא ב-app.css כי app.css בעריכה בסשן אחר; להעביר לשם בהזדמנות.)
+if (typeof document !== 'undefined') {
+  const st = document.createElement('style');
+  st.textContent = '.ag-sd.sel b{box-shadow:inset 0 0 0 2px var(--gold);color:var(--gold-t)}'
+    + '.ag-sd.today.sel b{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--gold);color:#fff}';
+  document.head.appendChild(st);
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest?.('.ag-sd');
+    if (!b) return;
+    b.parentElement.querySelectorAll('.ag-sd.sel').forEach((x) => x.classList.remove('sel'));
+    b.classList.add('sel');
+  });
+}
 const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /** פריט אחד: בלוק צבוע בצבע של מי שהאירוע שלו. */
