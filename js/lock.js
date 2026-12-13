@@ -98,7 +98,7 @@ export function show() {
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', 'האפליקציה נעולה');
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', hasBio() ? 'bio' : '', '0', 'del'];
-  el.innerHTML = `<div class="lk-top"><img src="icons/icon-192.png" alt="" class="lk-icon"><div class="lk-title">הקופה נעולה</div><div class="lk-sub">הקישו את הקוד</div>
+  el.innerHTML = `<div class="lk-top"><img src="icons/sprout-192.png" alt="" class="lk-icon"><div class="lk-title">הקופה נעולה</div><div class="lk-sub">הקישו את הקוד</div>
     <div class="lk-dots" aria-hidden="true"></div><div class="lk-msg" aria-live="polite"></div></div>
     <div class="lk-pad">${keys.map((k) => k === '' ? '<span></span>'
       : k === 'del' ? '<button data-k="del" aria-label="מחיקה">⌫</button>'
