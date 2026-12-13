@@ -113,12 +113,13 @@ function home(s) {
     <div class="hello"><div>${hello}${config.me ? `, ${esc(config.me)}` : ''}</div><span>${fmtDate(todayISO())}</span></div>
 
     <section class="card today tone-${tone}" data-act="money" role="button">
-      <div class="today-k">${perDay ? 'אפשר להוציא היום' : 'נשאר לשוטף החודש'}</div>
-      <div class="today-v">${money(perDay ? tp.perDay : pace.env.left)}</div>
-      <div class="today-why">${perDay ? `על קניות שוטפות – ${esc(shotef.join(', '))} וכו׳. אם לא עוברים את זה כל יום, התקציב של החודש מספיק עד הסוף.` : pace.env.left > 0 ? 'זה מה שנשאר לקניות שוטפות עד סוף החודש.' : 'התקציב לקניות שוטפות נגמר החודש. מה שנשאר – רק הכרחי.'}</div>
+      <div class="today-k">נשאר להוציא החודש</div>
+      <div class="today-v">${money(Math.max(0, pace.env.left))}</div>
+      ${pace.env.left > 0 ? `<div class="today-day"><span class="td-pill">${perDay ? `אפשר היום <b>${nis(tp.perDay)}</b>` : 'היום האחרון בחודש'}</span>${perDay ? `<span>עוד ${tp.daysLeft} ימים בחודש, כולל היום</span>` : ''}</div>` : ''}
+      <div class="today-why">${pace.env.left > 0 ? `לקניות שוטפות – ${esc(shotef.join(', '))} וכו׳.${perDay ? ` מי שלא עובר את ${nis(tp.perDay)} ביום, מסיים את החודש בתוך התקציב.` : ''}` : 'התקציב לקניות שוטפות נגמר החודש. מה שנשאר – רק הכרחי.'}</div>
       <div class="pace-bar" aria-hidden="true"><span style="width:${spentPct}%"></span><i style="right:${dayPct}%"></i></div>
-      <div class="pace-l"><span>יצא ${nis(pace.env.spent)} מתוך ${nis(pace.env.budget)}</span><span>${pace.env.left > 0 ? `נשאר ${nis(pace.env.left)} ל-${tp.daysLeft} ימים` : ''}</span></div>
-      <div class="pace-st"><i class="${tone}"></i><span>${esc(paceTxt)}${pace.status !== 'over' ? ` · לפי התכנון, עד היום היה אמור לצאת ${nis(pace.planned)}` : ''}</span></div>
+      <div class="pace-l"><span>יצא ${nis(pace.env.spent)} מתוך ${nis(pace.env.budget)}</span><span>הקו = היום בחודש</span></div>
+      <div class="pace-st"><i class="${tone}"></i><span><b>${esc(paceTxt)}</b>${pace.status !== 'over' ? `<br>לפי התכנון, עד היום היה אמור לצאת ${nis(pace.planned)}` : ''}</span></div>
       ${streak >= 2 ? `<div class="streak">${streak} ימים ברצף בתוך הקצב</div>` : ''}
     </section>
 
