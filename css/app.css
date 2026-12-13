@@ -650,3 +650,43 @@ body.sheet-open { overflow: hidden; }
 .ev-check { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--ink2); margin: 14px 2px 0; }
 .ev-actions { display: flex; gap: 8px; margin-top: 16px; }
 .ev-actions .btn.danger { flex: none; }
+
+/* ===== מסך בית 13/12: הסבר "אפשר להוציא היום", עו"ש מתחתיו, מטרות כעיגולים ===== */
+.today-why { font-size: 13.5px; line-height: 1.5; color: var(--ink2); margin: -6px 0 14px; }
+.pace-l { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink2); margin-top: 8px; }
+.pace-l span:last-child { white-space: nowrap; }
+.pace-st { display: flex; align-items: flex-start; gap: 7px; font-size: 12.5px; color: var(--ink3); margin-top: 8px; line-height: 1.45; }
+.pace-st i { flex: none; width: 7px; height: 7px; border-radius: 50%; margin-top: 6px; background: var(--ok); }
+.pace-st i.mid { background: var(--warn); } .pace-st i.low { background: var(--bad); }
+.bal-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 16px; border: 0; font: inherit; color: var(--ink); text-align: start; cursor: pointer; }
+.bal-row span { flex: 1; color: var(--ink2); font-size: 14px; }
+.bal-row b { font-size: 17px; font-weight: 700; }
+.bal-row small { color: var(--ink3); font-size: 12px; white-space: nowrap; }
+.goal-rings { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; margin-bottom: 4px; }
+.gr { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px 12px; border: 0; border-radius: 20px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+.gr-ring { position: relative; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; }
+.gr-ring::before { content: ''; position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--fill) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px)); }
+.gr-ring b { position: relative; font-size: 15px; font-weight: 700; }
+.gr-n { font-size: 13.5px; font-weight: 600; text-align: center; line-height: 1.3; }
+.gr small { font-size: 11.5px; color: var(--ink3); text-align: center; line-height: 1.35; }
+
+/* ===== גרף תחזית: עמודות, בלי קו-מתאר גלובלי שמרח את הטקסט ===== */
+svg.chart { height: auto; stroke: none; fill: none; stroke-width: 1; }
+.chart text { stroke: none; fill: var(--ink3); font-size: 10.5px; font-weight: 500; }
+.chart .b-ok { fill: var(--ok); opacity: .85; }
+.chart .b-low { fill: var(--bad); opacity: .85; }
+.chart .ghost { fill: none; stroke: var(--ink3); stroke-width: 1.2; stroke-dasharray: 3 3; opacity: .7; }
+.chart .t-val { fill: var(--ink); font-size: 11px; font-weight: 700; }
+.chart .t-low { fill: var(--bad); }
+.chart .t-red { fill: var(--bad); font-size: 10.5px; font-weight: 600; }
+.chart .t-m { fill: var(--ink2); }
+.legend i.lg-bar { width: 10px; height: 10px; border-radius: 3px; }
+.legend i.lg-ghost { background: none; border: 1.2px dashed var(--ink3); box-sizing: border-box; }
+.fc-say { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.fc-line { display: flex; align-items: flex-start; gap: 9px; font-size: 14px; line-height: 1.5; }
+.fc-ic { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--fill); color: var(--ink2); margin-top: 1px; }
+.fc-ic.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.fc-ic.bad { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
