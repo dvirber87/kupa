@@ -58,7 +58,7 @@ function renderSync() {
   el.textContent = map[syncInfo.status] || '';
 }
 
-onChange((s, kind) => { renderSync(); if (kind !== 'sync') render(); });
+onChange((s, kind) => { renderSync(); if (kind !== 'sync') { render(); paintShop(); } });
 
 function render() {
   const s = getState();
@@ -125,6 +125,7 @@ function home(s) {
     </section>
 
     <button class="card bal-row" data-act="balances"><span>בעו"ש עכשיו</span><b class="${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</b><small>נכון ל-${fmtDate(chk.asOf)} ›</small></button>
+    ${shopRow(s)}
 
     <div class="sec-h"><span>המטרות שלנו</span><button class="link" data-act="goals">הכול ›</button></div>
     <section class="goal-rings">
@@ -175,6 +176,62 @@ function agendaBrief(s) {
   </button>`;
 }
 
+/* ---------------- רשימת קניות משותפת ----------------
+   פריט = { id, text, done, addedBy, at }. נמחק = deleted (נשאר לסנכרון ולהצעות "קנינו לאחרונה"). */
+const shopLive = (s) => (s.shopping || []).filter((i) => !i.deleted);
+function shopRow(s) {
+  const open = shopLive(s).filter((i) => !i.done);
+  const peek = open.slice(0, 3).map((i) => i.text).join(', ') + (open.length > 3 ? ` ועוד ${open.length - 3}` : '');
+  return `<button class="card bal-row shop-row" data-act="shop"><span>🛒 רשימת קניות</span>${open.length ? `<small class="shop-peek">${esc(peek)}</small><b>${open.length}</b>` : '<small>ריקה – להוספה ›</small>'}</button>`;
+}
+function openShop() {
+  openSheet(`<h3>🛒 רשימת קניות</h3>
+    <div class="shop-bud" id="shopBud"></div>
+    <form class="shop-add" id="shopAdd"><input id="shopIn" placeholder="מה צריך? למשל: חלב 2" autocomplete="off" enterkeyhint="done" maxlength="60"><button class="btn" type="submit">הוספה</button></form>
+    <div class="shop-recent" id="shopRecent"></div>
+    <div id="shopList"></div>`, (root) => {
+    $('#shopAdd', root).onsubmit = (e) => { e.preventDefault(); const inp = $('#shopIn', root); addShop(inp.value); inp.value = ''; inp.focus(); };
+    paintShop();
+  });
+}
+function addShop(text) {
+  const t = String(text || '').trim().replace(/\s+/g, ' ');
+  if (!t) return;
+  update((st) => {
+    st.shopping ||= [];
+    if (st.shopping.some((i) => !i.deleted && !i.done && i.text === t)) return; // כבר ברשימה
+    st.shopping.push(touch({ id: uid(), text: t, done: false, addedBy: config.me, at: now() }));
+  });
+}
+/** מצייר מחדש רק את תוכן הרשימה (לא את שדה ההקלדה), גם כשמגיע עדכון מהטלפון השני. */
+function paintShop() {
+  const root = $('#sheetBody');
+  const list = root && $('#shopList', root);
+  if (!list) return;
+  const s = getState();
+  const names = s.settings.names || [];
+  const items = shopLive(s);
+  const open = items.filter((i) => !i.done).sort((a, b) => (a.at || '').localeCompare(b.at || ''));
+  const done = items.filter((i) => i.done).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const row = (i) => `<button class="shop-it ${i.done ? 'done' : ''} ${ag.ownerCls(i.addedBy, names)}" data-shop="${i.id}"><span class="shop-ck">${i.done ? '✓' : ''}</span><span class="shop-t">${esc(i.text)}</span><i title="${esc(i.addedBy || '')}"></i></button>`;
+  list.innerHTML = items.length
+    ? `${open.length ? open.map(row).join('') : '<p class="muted shop-empty">הכול נקנה ✓</p>'}
+       ${done.length ? `<div class="shop-dh"><span>נקנה (${done.length})</span><button class="link" id="shopClear">ניקוי</button></div>${done.map(row).join('')}` : ''}`
+    : '<p class="muted shop-empty">הרשימה ריקה. מה שמוסיפים כאן מופיע גם בטלפון של בן/בת הזוג.</p>';
+  // מה שקנינו לאחרונה ולא ברשימה עכשיו – נגיעה מחזירה
+  const onList = new Set(items.map((i) => i.text)); // מה שכבר מופיע ברשימה (גם מסומן) לא מוצע שוב
+  const freq = new Map();
+  for (const i of s.shopping || []) if (i.deleted && !onList.has(i.text)) freq.set(i.text, (freq.get(i.text) || 0) + 1);
+  const recent = [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => t);
+  $('#shopRecent', root).innerHTML = recent.length ? `<span class="muted small">קנינו לאחרונה:</span>${recent.map((t) => `<button class="chip" data-re="${esc(t)}">+ ${esc(t)}</button>`).join('')}` : '';
+  const sup = calc.envelopes(s).list.find((e) => e.cat.id === 'super');
+  $('#shopBud', root).innerHTML = sup ? `נשאר ל${esc(sup.cat.name)} החודש: <b class="${sup.left < 0 ? 'bad-t' : ''}">${nis(sup.left)}</b>` : '';
+  list.querySelectorAll('[data-shop]').forEach((b) => (b.onclick = () => update((st) => { const it = st.shopping.find((x) => x.id === b.dataset.shop); if (it) { it.done = !it.done; touch(it); } })));
+  root.querySelectorAll('[data-re]').forEach((b) => (b.onclick = () => addShop(b.dataset.re)));
+  const clr = $('#shopClear', root);
+  if (clr) clr.onclick = () => update((st) => { for (const it of st.shopping) if (!it.deleted && it.done) { it.deleted = true; touch(it); } });
+}
+
 function runTip(t) {
   closeSheet();
   if (t.act === 'decision') return openDecision();
@@ -212,6 +269,7 @@ function act(what, extra) {
   if (what === 'tx') return openTxList({ id: extra?.id });
   if (what === 'tasks') { agMode = 'tasks'; return go('agenda'); }
   if (what === 'goals') { futMode = 'goals'; return go('future'); }
+  if (what === 'shop') return openShop();
   if (['home', 'money', 'agenda', 'future', 'advisor'].includes(what)) return go(what);
 }
 
@@ -1267,7 +1325,7 @@ async function joinFrom(text) {
   // באייפון, ספארי והאייקון במסך הבית הם שני "טלפונים" נפרדים. ההזמנה חד-פעמית → משתמשים בה רק באייקון.
   if (isIOS() && !isStandalone()) { openInstallHelp(true); return false; }
   config.url = d.u;
-  if (d.n) { config.me = d.n; config.meWanted = d.n; }
+  if (d.n) { config.me = ag.canon(d.n); config.meWanted = ag.canon(d.n); }
   saveConfig();
   try { await registerDevice(d.i ? { invite: d.i, name: d.n } : { code: d.c, name: d.n }); }
   catch (e) {
@@ -1277,7 +1335,7 @@ async function joinFrom(text) {
       return false;
     }
   }
-  toast(`מחובר${d.n === 'נעם' ? 'ת' : ''} ✓ טוען את הנתונים…`);
+  toast(`מחובר${/^נו?עם$/.test(d.n) ? 'ת' : ''} ✓ טוען את הנתונים…`);
   await sync();
   render();
   if (!isStandalone() && !isIOS()) setTimeout(() => openInstallHelp(false), 800);
@@ -1302,7 +1360,7 @@ async function invitePartner() {
     <a class="btn block" id="waSend" style="display:block;text-align:center;text-decoration:none;font-size:17px;padding:16px" href="https://wa.me/?text=${encodeURIComponent(full)}" target="_blank" rel="noopener">💬 שליחה בוואטסאפ</a>
     <button class="btn ghost block" id="shareSend" style="margin-top:10px">שיתוף בדרך אחרת</button>
     <button class="btn ghost block" id="copySend" style="margin-top:10px">📋 העתקת הקישור בלבד</button>
-    <p class="src" style="margin-top:12px">אחרי ש${esc(name)} מתחבר${name === 'נעם' ? 'ת' : ''} – אפשר למחוק את ההודעה מוואטסאפ. הקישור כבר לא יעבוד.</p>`, (root) => {
+    <p class="src" style="margin-top:12px">אחרי ש${esc(name)} מתחבר${/^נו?עם$/.test(name) ? 'ת' : ''} – אפשר למחוק את ההודעה מוואטסאפ. הקישור כבר לא יעבוד.</p>`, (root) => {
     $('#shareSend', root).onclick = () => { if (navigator.share) navigator.share({ title: 'הקופה', text: msg, url: link }).catch(() => {}); else toast('השיתוף לא נתמך כאן – השתמשו בוואטסאפ או בהעתקה'); };
     $('#copySend', root).onclick = () => navigator.clipboard.writeText(link).then(() => toast('הקישור הועתק ✓ – הדביקו בוואטסאפ'), () => toast('לא הצלחתי להעתיק'));
   });
@@ -1331,7 +1389,33 @@ function openInstallHelp(fromLink) {
 /* ---------------- boot ---------------- */
 lock.init(); // קודם כול: מסך נעילה (אם הופעל)
 getState();
+/** שינוי שם (נעם → נועם): הטלפון, רשימת האנשים, ו"של מי" בכל משימה, אירוע ומטרה. רץ בכל טעינה, לא עושה כלום אם אין מה לשנות. */
+function renamePeople() {
+  const c = ag.canon;
+  if (config.me && c(config.me) !== config.me) { config.me = c(config.me); saveConfig(); }
+  if (config.meWanted && c(config.meWanted) !== config.meWanted) { config.meWanted = c(config.meWanted); saveConfig(); }
+  const s = getState();
+  const bad = (v) => typeof v === 'string' && c(v) !== v;
+  const need = (s.settings.names || []).some(bad)
+    || (s.tasks || []).some((t) => bad(t.owner) || bad(t.area))
+    || (s.events || []).some((e) => bad(e.owner))
+    || (s.goals || []).some((g) => bad(g.owner) || (g.steps || []).some((x) => bad(x.owner)));
+  if (!need) return;
+  update((st) => {
+    if ((st.settings.names || []).some(bad)) { st.settings.names = st.settings.names.map(c); touch(st.settings); }
+    for (const t of st.tasks || []) if (bad(t.owner) || bad(t.area)) { if (bad(t.owner)) t.owner = c(t.owner); if (bad(t.area)) t.area = c(t.area); touch(t); }
+    for (const e of st.events || []) if (bad(e.owner)) { e.owner = c(e.owner); touch(e); }
+    for (const g of st.goals || []) {
+      let ch = false;
+      if (bad(g.owner)) { g.owner = c(g.owner); ch = true; }
+      for (const x of g.steps || []) if (bad(x.owner)) { x.owner = c(x.owner); ch = true; }
+      if (ch) touch(g);
+    }
+  }, { silent: true });
+}
+renamePeople();
 onChange((s) => {
+  if ((s.settings.names || []).some((n) => ag.canon(n) !== n)) { setTimeout(() => { renamePeople(); render(); }, 0); return; } // הגיע מסנכרון עם השם הישן
   if (config.meWanted && s.settings.names.includes(config.meWanted)) { config.me = config.meWanted; delete config.meWanted; saveConfig(); return; }
   if (!config.meWanted && (!config.me || !s.settings.names.includes(config.me))) { config.me = s.settings.names[0]; saveConfig(); }
 });

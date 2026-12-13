@@ -25,8 +25,12 @@ export function ownerCls(owner, names) {
 
 /* ---------------- יומני Google (נטען מהשרת, נשמר בטלפון לעבודה בלי רשת) ---------------- */
 const GKEY = 'kupa.gcal.v1';
+/** שמות ישנים → השם הנוכחי (נעם נכתב היום נועם). חל על נתונים, על הטלפון ועל יומני Google. */
+export const ALIAS = { 'נעם': 'נועם' };
+export const canon = (n) => ALIAS[n] || n;
+const fixG = (list) => (list || []).map((e) => ({ ...e, owner: canon(e.owner), who: canon(e.who || '') }));
 const gcal = { month: '', events: [], at: 0, err: '', missing: [], loading: false };
-try { Object.assign(gcal, JSON.parse(localStorage.getItem(GKEY) || '{}'), { loading: false }); } catch { /* מתחילים ריק */ }
+try { Object.assign(gcal, JSON.parse(localStorage.getItem(GKEY) || '{}'), { loading: false }); gcal.events = fixG(gcal.events); gcal.missing = (gcal.missing || []).map(canon); } catch { /* מתחילים ריק */ }
 export const gcalInfo = gcal;
 
 /** טוען את החודש של iso (+שבוע מכל צד). מחזיר true אם צריך לרנדר מחדש כשמגיע. */
@@ -39,7 +43,7 @@ export async function loadGoogle(api, iso, defaultOwner, force = false) {
   const to = addDays(isoOf(new Date(+month.slice(0, 4), +month.slice(5, 7), 0)), 7);
   try {
     const r = await api('agenda', { from, to, defaultOwner });
-    Object.assign(gcal, { month, events: r.events || [], missing: r.missing || [], at: Date.now(), err: '' });
+    Object.assign(gcal, { month, events: fixG(r.events), missing: (r.missing || []).map(canon), at: Date.now(), err: '' });
     try { localStorage.setItem(GKEY, JSON.stringify(gcal)); } catch { /* מקום מלא – לא קריטי */ }
   } catch (e) {
     gcal.err = e.message; gcal.at = Date.now();
@@ -51,14 +55,14 @@ export async function loadGoogle(api, iso, defaultOwner, force = false) {
 /* ---------------- 90 הימים הבאים (לפערים ול"חדש מאז") ---------------- */
 const AKEY = 'kupa.gcal.ahead.v1';
 const ahead = { from: '', events: [], at: 0, loading: false };
-try { Object.assign(ahead, JSON.parse(localStorage.getItem(AKEY) || '{}'), { loading: false }); } catch { /* ריק */ }
+try { Object.assign(ahead, JSON.parse(localStorage.getItem(AKEY) || '{}'), { loading: false }); ahead.events = fixG(ahead.events); } catch { /* ריק */ }
 export async function loadAhead(api, force = false) {
   const from = todayISO();
   if (ahead.loading || (!force && ahead.from === from && Date.now() - ahead.at < 10 * 60000)) return false;
   ahead.loading = true;
   try {
     const r = await api('agenda', { from: addDays(from, -14), to: addDays(from, 90), defaultOwner: '' });
-    Object.assign(ahead, { from, events: r.events || [], at: Date.now() });
+    Object.assign(ahead, { from, events: fixG(r.events), at: Date.now() });
     try { localStorage.setItem(AKEY, JSON.stringify(ahead)); } catch { /* לא קריטי */ }
   } catch { ahead.at = Date.now(); } finally { ahead.loading = false; }
   return true;
