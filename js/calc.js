@@ -230,15 +230,18 @@ export function todayPicture(s) {
   const dim = daysInMonth(ym);
   const day = Number(todayISO().slice(8));
   const daysLeft = dim - day + 1;
-  const perDay = env.left > 0 ? Math.floor(env.left / daysLeft) : 0;
+  // אותו חשבון כמו במסך הבית: הכנסות − קבועות − הכרחיות − חיסכון = מה שנשאר לבילויים ופינוקים
+  const plan = monthPlan(s, ym);
+  const perDay = plan.perDay;
   const fc = forecast(s);
   const hasTx = liveTx(s).some((t) => monthKey(t.date) === ym);
   let light = 'ok', reason = 'התקציב והתחזית בסדר';
   if (fc.zeroBreak) { light = 'bad'; reason = `החיסכון לחירום ייגמר ב${monthName(fc.zeroBreak.ym)}`; }
-  else if (env.left < 0) { light = 'bad'; reason = 'עברתם את התקציב של החודש'; }
+  else if (plan.status === 'short') { light = 'bad'; reason = `החודש חסרים ${nis(-plan.free)} כדי לכסות את החשבונות, הסופר והחיסכון`; }
+  else if (plan.status === 'over') { light = 'bad'; reason = `הכסף לבילויים ופינוקים נגמר החודש (חריגה של ${nis(-plan.left)})`; }
   else if (fc.floorBreak) { light = 'warn'; reason = `ב${monthName(fc.floorBreak.ym)} החיסכון לחירום יורד מתחת לקו האדום`; }
   else if (env.budget && env.spent / env.budget > 0.85 && daysLeft > 5) { light = 'warn'; reason = 'כבר יצא יותר מ-85% מהתקציב של החודש'; }
-  return { ym, env, daysLeft, perDay, fc, light, reason, hasTx };
+  return { ym, env, plan, daysLeft, perDay, fc, light, reason, hasTx };
 }
 
 /* ---------------- מסך הבית: קצב, רצף, מיקוד שבועי, צנצנות ---------------- */
