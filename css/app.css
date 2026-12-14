@@ -961,3 +961,16 @@ details.fold[open] .fold-ch { transform: rotate(-90deg); }
 .sheet-x{position:sticky;top:2px;z-index:5;display:flex;align-items:center;justify-content:center;width:36px;height:36px;margin:0 auto -36px 0;border-radius:50%;border:0;background:var(--fill,var(--line));color:var(--ink);cursor:pointer;padding:0}
 .sheet-x:active{transform:scale(.94)}
 .sheet #sheetBody>h3:first-child{padding-left:44px}
+
+/* ---- מטרות: הדרך ודיוק בשאלות ---- */
+.road-h { font-size: 12.5px; line-height: 1.5; color: var(--ink3); margin: 2px 4px 10px; }
+.goal-road { margin-top: 4px; line-height: 1.45; color: var(--ink2); }
+.gw-q { display: flex; align-items: center; gap: 8px; }
+.gw-q .in { flex: 1; }
+.gw-q span { color: var(--ink3); font-size: 13px; min-width: 34px; }
+.gw-hint { font-size: 12px; line-height: 1.45; color: var(--ink3); margin: 4px 2px 0; }
+.gw-it { display: grid; grid-template-columns: 1fr 84px 56px; gap: 6px; margin: 6px 0; align-items: center; }
+.gw-it.have .gw-n, .gw-it.have .gw-a { opacity: .45; text-decoration: line-through; }
+.gw-h { border: 1px solid var(--line); background: none; color: var(--ink2); border-radius: 10px; padding: 8px 0; font: inherit; font-size: 12.5px; cursor: pointer; }
+.gw-h[aria-pressed="true"] { border-color: var(--ok); color: var(--ok); }
+.gw-sum { margin: 6px 0; padding: 8px 14px; }
