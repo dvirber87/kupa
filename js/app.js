@@ -1389,33 +1389,49 @@ function openInstallHelp(fromLink) {
 /* ---------------- boot ---------------- */
 lock.init(); // קודם כול: מסך נעילה (אם הופעל)
 getState();
-/** שינוי שם (נעם → נועם): הטלפון, רשימת האנשים, ו"של מי" בכל משימה, אירוע ומטרה. רץ בכל טעינה, לא עושה כלום אם אין מה לשנות. */
+/** שינוי שם (נעם → נועם): הטלפון, רשימת האנשים, "של מי" בכל משימה/אירוע/מטרה, ופעם אחת גם בכותרות.
+ *  הנתונים משתנים רק כשהם עדכניים (אחרי סנכרון מוצלח, או בטלפון שלא מחובר) – אחרת עותק ישן היה "מנצח" שינויים חדשים מהטלפון השני. */
+const TITLE_FIX = 'נעם→נועם';
+const renameText = (v) => typeof v === 'string'
+  ? Object.entries(ag.ALIAS).reduce((t, [a, b]) => t.replace(new RegExp(`(^|[^\\u05D0-\\u05EA])([ובכלמשה]{0,3})${a}(?![\\u05D0-\\u05EA])`, 'g'), `$1$2${b}`), v) : v;
 function renamePeople() {
   const c = ag.canon;
   if (config.me && c(config.me) !== config.me) { config.me = c(config.me); saveConfig(); }
   if (config.meWanted && c(config.meWanted) !== config.meWanted) { config.meWanted = c(config.meWanted); saveConfig(); }
+  if (connected() && syncInfo.status !== 'ok') return false; // מחכים לנתונים טריים מהשרת
   const s = getState();
   const bad = (v) => typeof v === 'string' && c(v) !== v;
-  const need = (s.settings.names || []).some(bad)
-    || (s.tasks || []).some((t) => bad(t.owner) || bad(t.area))
-    || (s.events || []).some((e) => bad(e.owner))
-    || (s.goals || []).some((g) => bad(g.owner) || (g.steps || []).some((x) => bad(x.owner)));
-  if (!need) return;
+  const titles = s.settings.titleFix !== TITLE_FIX;
+  const badT = (v) => titles && renameText(v) !== v;
+  const need = (s.settings.names || []).some(bad) || titles
+    || (s.tasks || []).some((t) => !t.deleted && (bad(t.owner) || bad(t.area)))
+    || (s.events || []).some((e) => !e.deleted && bad(e.owner))
+    || (s.goals || []).some((g) => !g.deleted && (bad(g.owner) || (g.steps || []).some((x) => bad(x.owner))));
+  if (!need) return false;
   update((st) => {
-    if ((st.settings.names || []).some(bad)) { st.settings.names = st.settings.names.map(c); touch(st.settings); }
-    for (const t of st.tasks || []) if (bad(t.owner) || bad(t.area)) { if (bad(t.owner)) t.owner = c(t.owner); if (bad(t.area)) t.area = c(t.area); touch(t); }
-    for (const e of st.events || []) if (bad(e.owner)) { e.owner = c(e.owner); touch(e); }
+    if ((st.settings.names || []).some(bad) || titles) { st.settings.names = (st.settings.names || []).map(c); st.settings.titleFix = TITLE_FIX; touch(st.settings); }
+    for (const t of st.tasks || []) if (!t.deleted && (bad(t.owner) || bad(t.area) || badT(t.title))) {
+      t.owner = bad(t.owner) ? c(t.owner) : t.owner; t.area = bad(t.area) ? c(t.area) : t.area; if (badT(t.title)) t.title = renameText(t.title); touch(t);
+    }
+    for (const e of st.events || []) if (!e.deleted && (bad(e.owner) || badT(e.title))) { if (bad(e.owner)) e.owner = c(e.owner); if (badT(e.title)) e.title = renameText(e.title); touch(e); }
     for (const g of st.goals || []) {
+      if (g.deleted) continue;
       let ch = false;
       if (bad(g.owner)) { g.owner = c(g.owner); ch = true; }
-      for (const x of g.steps || []) if (bad(x.owner)) { x.owner = c(x.owner); ch = true; }
+      if (badT(g.name)) { g.name = renameText(g.name); ch = true; }
+      for (const x of g.steps || []) {
+        if (bad(x.owner)) { x.owner = c(x.owner); ch = true; }
+        if (badT(x.text)) { x.text = renameText(x.text); ch = true; }
+      }
       if (ch) touch(g);
     }
   }, { silent: true });
+  return true;
 }
 renamePeople();
-onChange((s) => {
-  if ((s.settings.names || []).some((n) => ag.canon(n) !== n)) { setTimeout(() => { renamePeople(); render(); }, 0); return; } // הגיע מסנכרון עם השם הישן
+onChange((s, kind) => {
+  if (kind === 'sync' && syncInfo.status === 'ok') setTimeout(() => { if (renamePeople()) render(); }, 0); // סנכרון הסתיים – עכשיו הנתונים טריים
+  if ((s.settings.names || []).some((n) => ag.canon(n) !== n)) return; // שם ישן עד הסנכרון – לא נוגעים ב"מי אני"
   if (config.meWanted && s.settings.names.includes(config.meWanted)) { config.me = config.meWanted; delete config.meWanted; saveConfig(); return; }
   if (!config.meWanted && (!config.me || !s.settings.names.includes(config.me))) { config.me = s.settings.names[0]; saveConfig(); }
 });
