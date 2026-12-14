@@ -806,10 +806,8 @@ function tasksView(s, el = view) {
     <div class="chips" style="margin-bottom:6px">
       ${[['open', 'פתוחות'], ['me', 'שלי'], ['other', `של ${other}`], ['done', 'הושלמו']].map(([k, l]) => `<button class="chip ${taskFilter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}
     </div>
-    <button class="btn block" id="newTask" style="margin:8px 0 4px">+ משימה חדשה</button>
     ${groups.filter(([, l]) => l.length).map(([title, l]) => `<div class="section-title">${title} <span class="muted small">${l.length}</span></div><section class="card">${l.map(taskRow).join('')}</section>`).join('') || '<div class="empty">אין משימות כאן</div>'}`;
   el.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { taskFilter = b.dataset.f; render(); }));
-  $('#newTask', el).onclick = () => openTask(null);
   bindTasks(el);
 }
 
@@ -868,7 +866,7 @@ function agendaView(s) {
     if (k) openAgendaItem(k);
   }));
   const ga = $('#agGapsAll'); if (ga) ga.onclick = () => { agGapsAll = true; render(); };
-  view.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => openEvent(null, null, b.dataset.add)));
+  view.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => openQuickAgenda('event', b.dataset.add)));
   view.querySelectorAll('[data-where]').forEach((b) => (b.onclick = () => openWhere(b.dataset.where)));
   view.querySelectorAll('[data-review]').forEach((b) => (b.onclick = () => openReview(b.dataset.review)));
   view.querySelectorAll('[data-jump]').forEach((b) => (b.onclick = () => {
@@ -1069,10 +1067,10 @@ function openGEvent(g) {
 }
 
 /** הוספה מהירה ללוז: משפט אחד → אירוע או משימה. תגית לא נכונה / "טופס מלא" → הטופס הרגיל, ממולא. */
-function openQuickAgenda(mode = 'event') {
+function openQuickAgenda(mode = 'event', onDay = '') {
   const s = getState();
   const names = s.settings.names;
-  const day = agDate < todayISO() ? todayISO() : agDate;
+  const day = onDay || (agDate < todayISO() ? todayISO() : agDate);
   let r = null;
   const parse = (v) => {
     r = ag.parseQuick(v, names, config.me, todayISO(), ag.evCats(s));
@@ -1086,7 +1084,7 @@ function openQuickAgenda(mode = 'event') {
     if (r.kind === 'task') return openTask(null, { title: r.title, due: r.date, owner: r.owner, ...(r.start ? { remind: { date: r.date || todayISO(), time: r.start } } : {}) });
     openEvent(null, null, r.date, { title: r.title, date: r.date, dateEnd: r.dateEnd, start: r.start, end: r.end, owner: r.owner, cat: r.cat });
   };
-  openSheet(`<h3>${mode === 'task' ? 'משימה חדשה' : 'מה להוסיף ללוז?'}</h3>
+  openSheet(`<h3>${mode === 'task' ? 'משימה חדשה' : onDay ? `מה יש ב${ag.dayTitle(onDay)}?` : 'מה להוסיף ללוז?'}</h3>
     <input class="in qa-in" id="qa" autocomplete="off" enterkeyhint="done" placeholder="${mode === 'task' ? 'לשלם ארנונה עד ראשון' : 'מחר 18:00 רופאה נועם'}" aria-label="מה, מתי ומי – במשפט אחד">
     <div id="qaPrev">${ag.quickPreviewHTML({ title: '' }, names)}</div>
     <div class="row" style="gap:8px;margin-top:12px"><button class="btn block" id="qaSave">שמירה</button><button class="btn ghost" id="qaMore">טופס מלא ›</button></div>

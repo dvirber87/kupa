@@ -228,7 +228,6 @@ export function dayHTML(s, iso, filter, cat = '') {
     ${iso >= today ? `<div class="ag-free">🤝 ${free.length ? `פנויים ביחד: <b>${free.slice(0, 3).join(' · ')}</b>` : 'אין חלון פנוי משותף של שעה ביום הזה'}</div>` : ''}
     <section class="card ag-day ${iso === today ? 'today' : ''}">
       ${list.length ? `<div class="ag-list">${[...allDay, ...timed].map((i) => row(i, names)).join('')}</div>` : emptyDay(iso)}
-      ${list.length ? `<button class="ag-addline" data-add="${iso}">+ אירוע ביום הזה</button>` : ''}
     </section>`;
 }
 
@@ -268,12 +267,11 @@ export function weekHTML(s, iso, filter, cat = '') {
     const who = [...new Set(its.map((x) => ownerCls(x.owner, names)))].slice(0, 3);
     strip += `<button class="ag-sd ${d === today ? 'today' : ''} ${d < today ? 'past' : ''}" data-jump="${d}"><span>${DOW[i]}</span><b>${+d.slice(8)}</b><span class="dots">${who.map((c) => `<i class="${c}"></i>`).join('')}</span></button>`;
     days += `<section class="card ag-day ${d === today ? 'today' : ''} ${d < today ? 'past' : ''}" id="ag-${d}">
-      <div class="ag-dayhead"><button class="ag-dname" data-day="${d}"><b>${dayTitle(d)}</b>${d === today ? '<span class="ag-now">היום</span>' : ''}</button>
-        <button class="ag-add" data-add="${d}" aria-label="הוספת אירוע ב${dayTitle(d)}">+</button></div>
-      ${whereHTML(s, d)}
+      <div class="ag-dayhead"><button class="ag-dname" data-day="${d}"><b>${dayTitle(d)}</b>${d === today ? '<span class="ag-now">היום</span>' : ''}</button></div>
+      ${whereHTML(s, d, 'week')}
       ${its.length ? `<div class="ag-list">${its.map((x) => row(x, names)).join('')}</div>` : emptyDay(d)}</section>`;
   }
-  return `<div class="ag-strip">${strip}</div>${days}${weekHours(items, names, filter)}<button class="ag-addline ag-rvlink" data-review="${ws}">🗓 סקירת השבוע ›</button>`;
+  return `<div class="ag-strip">${strip}</div>${days}${weekHours(items, names, filter)}`;
 }
 
 export function monthHTML(s, iso, filter, cat = '') {
@@ -323,7 +321,7 @@ export function monthHTML(s, iso, filter, cat = '') {
       <div class="legend" style="margin-top:8px">${names.map((n) => `<span><i class="${ownerCls(n, names)}"></i>${esc(n)}</span>`).join('')}<span><i class="o0"></i>${BOTH}</span></div>
     </section>
     <div class="section-title ag-seltitle"><span>${dayTitle(iso)}</span><button class="link" data-day="${iso}">ליום ›</button></div>
-    <section class="card ag-day">${sel.length ? `<div class="ag-list">${sel.map((x) => row(x, names)).join('')}</div><button class="ag-addline" data-add="${iso}">+ אירוע ביום הזה</button>` : emptyDay(iso)}</section>`;
+    <section class="card ag-day">${sel.length ? `<div class="ag-list">${sel.map((x) => row(x, names)).join('')}</div>` : emptyDay(iso)}</section>`;
 }
 
 /** מה מחכה היום – לכרטיס במסך הבית. */
@@ -478,13 +476,15 @@ export function whereOf(s, d) {
   return out;
 }
 
-/** השורה עצמה. היום והלאה – אפשר ללחוץ ולעדכן "איפה אני". אם asText – בלי כפתור (לכרטיס במסך הבית). */
-export function whereHTML(s, d, asText = false) {
+/** השורה עצמה – רק מה שבחרתם ביד ("בבית", "במילואים"…). אירוע של כל היום כבר מופיע ברשימה, אז לא חוזרים עליו.
+ *  mode: 'home' – טקסט בלבד; 'week' – בלי כפתור ריק; 'day' – עם "📍 איפה כל אחד?" כשעוד לא עודכן (היום והלאה). */
+export function whereHTML(s, d, mode = 'day') {
+  if (mode === true) mode = 'home';
   const names = s.settings.names || [];
   const w = whereOf(s, d);
-  const parts = names.filter((n) => w[n]).map((n) => `<span class="${ownerCls(n, names)}"><i></i>${esc(n)}: ${esc(short(w[n].text))}</span>`).join('');
-  if (asText) return parts ? `<div class="ag-where">${parts}</div>` : '';
-  if (d < todayISO()) return parts ? `<div class="ag-where">${parts}</div>` : '';
+  const parts = names.filter((n) => w[n] && w[n].manual).map((n) => `<span class="${ownerCls(n, names)}"><i></i>${esc(n)}: ${esc(short(w[n].text))}</span>`).join('');
+  if (mode === 'home' || d < todayISO()) return parts ? `<div class="ag-where">${parts}</div>` : '';
+  if (!parts && mode === 'week') return '';
   return `<button class="ag-where" data-where="${d}">${parts || '<span class="ag-where-e">📍 איפה כל אחד? לעדכון</span>'}</button>`;
 }
 
