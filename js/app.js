@@ -124,11 +124,11 @@ function heroCard(s) {
   return `<button class="card hm-hero" data-act="balances">
     <span class="hm-k">בעו"ש · נכון ל-${fmtDate(chk.asOf).slice(0, 5)}</span>
     <b class="hm-bal ${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</b>
-    ${u.low.date ? `<span class="hm-low"><span>הכי נמוך בשבועיים הקרובים (בערך)</span><b class="${lowCls}">${money(u.low.amount)} · ${fmtDate(u.low.date).slice(0, 5)}</b></span>` : ''}
+    ${u.low.date ? `<span class="hm-low"><span>צפוי לרדת עד</span><b class="${lowCls}">${money(u.low.amount)} ב-${fmtDate(u.low.date).slice(0, 5)}</b></span>` : ''}
   </button>`;
 }
 
-/** 4 פעולות מהירות בעיגולים. "לסווג" סופר רק את החודש הנוכחי (כמו בבדיקת הנתונים); כשאין – "תנועות". */
+/** פעולות מהירות בעיגולים: ייבוא, לסווג (רק כשיש – סופר את החודש הנוכחי, כמו בבדיקת הנתונים), הפקדה ותנועות. */
 function quickActs(s) {
   const ym = thisMonth();
   const unc = s.transactions.filter((t) => !t.deleted && !t.excluded && t.cat === 'uncat' && t.amount < 0 && monthKey(t.date) === ym).length;
@@ -136,12 +136,13 @@ function quickActs(s) {
   const impAgo = lastImp ? -daysUntil(lastImp) : null;
   const impSub = impAgo == null ? 'עוד לא' : impAgo === 0 ? 'היום' : impAgo === 1 ? 'אתמול' : `לפני ${impAgo} ימים`;
   const b = (act, ic, label, sub = '', cls = '') => `<button class="hm-qa ${cls}" data-act="${act}"><span class="hm-qi">${ic}</span><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
-  return `<div class="hm-qas">
-    ${b('import', '⇪', 'ייבוא', impSub, impAgo == null || impAgo > 7 ? 'warn' : '')}
-    ${unc ? b('uncat', '🏷', 'לסווג', unc === 1 ? 'תנועה אחת' : `${unc} תנועות`, 'warn') : b('tx', '☰', 'תנועות')}
-    ${goals.openMoney(s).length ? b('deposit', '🐷', 'הפקדה', 'למטרות') : b('goals', '🎯', 'מטרות')}
-    ${b('levers', '🎚', 'מה אם', 'לשנות ולראות')}
-  </div>`;
+  const list = [
+    b('import', '⇪', 'ייבוא', impSub, impAgo == null || impAgo > 7 ? 'warn' : ''),
+    unc ? b('uncat', '🏷', 'לסווג', unc === 1 ? 'תנועה אחת' : `${unc} תנועות`, 'warn') : '',
+    goals.openMoney(s).length ? b('deposit', '🐷', 'הפקדה', 'למטרות') : b('goals', '🎯', 'מטרות'),
+    b('tx', '☰', 'תנועות'),
+  ].filter(Boolean);
+  return `<div class="hm-qas" style="grid-template-columns:repeat(${list.length},1fr)">${list.join('')}</div>`;
 }
 
 /** החודש בכרטיס אחד: כמה יצא מתוך מה שנכנס, ושורה אחת לבילויים ופינוקים (מ-monthPlan, אותו מספר כמו במסך "כסף"). */
@@ -153,11 +154,17 @@ function monthCard(s) {
   const fun = p.status === 'short' ? `<b class="bad-t">חסרים ${nis(-p.free)}</b>`
     : p.left > 0 ? `<b>נשארו ${nis(p.left)}</b>`
     : `<b class="bad-t">עברתם ב-${nis(-p.left)}</b>`;
+  // התקציב השבועי לבילויים (calc.weekPlan: מה שנשאר בתחילת השבוע, לפי הימים שנשארו בחודש; מתאפס ביום ראשון)
+  const w = calc.weekPlan(s, p);
+  const week = w.budget > 0
+    ? `השבוע: נשארו <b class="${w.left < 0 ? 'bad-t' : ''}">${w.left < 0 ? '−' : ''}${nis(Math.abs(w.left))}</b> מתוך ${nis(w.budget)}`
+    : `השבוע: אין תקציב לבילויים${w.spent > 0 ? ` · הוצאתם ${nis(w.spent)}` : ''}`;
   return `<button class="card hm-month" data-act="money">
     <span class="hm-mh"><span>${monthName(thisMonth())}</span><span class="muted">›</span></span>
     <span class="hm-mr"><span>יצא <b>${nis(ms.expense)}</b></span><span class="muted">מתוך ${nis(ms.income)} שנכנס</span></span>
     <span class="bar ${cls}"><span style="width:${clamp(pct * 100, 0, 100)}%"></span></span>
     <span class="hm-mr"><span class="muted">בילויים ופינוקים</span>${fun}</span>
+    <span class="hm-mr muted" style="font-size:12.5px;margin-top:-4px">${week}</span>
   </button>`;
 }
 
