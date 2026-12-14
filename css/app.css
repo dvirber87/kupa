@@ -808,3 +808,27 @@ button.ag-where { cursor: pointer; }
 .plan .pl-free span { font-weight: 700; }
 .plan .pl-day { margin: 8px 0 4px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--gold) 12%, transparent); color: var(--ink); font-size: 14px; }
 .plan .pl-day b { color: var(--gold-t); }
+/* ===== מסך בית מינימלי: 3 כרטיסים + כפתור קניות + שורה תחתונה ===== */
+.hello { align-items: center; }
+.shop-pill { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: 99px; background: var(--card); color: var(--ink); font: inherit; font-size: 17px; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.shop-pill b { font-size: 15px; font-weight: 700; color: var(--gold-t); }
+.shop-pill small { font-size: 13px; color: var(--ink2); }
+.shop-pill i { position: absolute; top: 4px; inset-inline-end: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 2px var(--bg); }
+.goals-home .gh-h { margin-bottom: 6px; }
+.gh-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.gh-row:first-of-type { border-top: 0; }
+.gh-n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--fill); color: var(--ink2); margin-top: 1px; }
+.gh-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.gh-t { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; font-weight: 600; }
+.gh-t b { font-size: 14px; color: var(--ink2); }
+.gh-bar { height: 6px; border-radius: 99px; background: var(--fill); overflow: hidden; }
+.gh-bar span { display: block; height: 100%; border-radius: 99px; }
+.gh-main small { font-size: 12px; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.home-foot .hf { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border: 0; font: inherit; color: var(--ink); text-align: start; cursor: pointer; margin-bottom: 0; }
+.home-foot .hf small { font-size: 11.5px; color: var(--ink3); }
+.home-foot .hf b { font-size: 15px; font-weight: 700; }
+.home-foot .hf-warn small:last-child { color: var(--warn); }
+.hello { display: flex !important; flex-direction: row !important; justify-content: space-between !important; align-items: center !important; flex-wrap: nowrap; gap: 10px; text-align: start; }
+.hello > div { min-width: 0; }
+.home-foot { margin-bottom: 72px; }
