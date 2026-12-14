@@ -517,3 +517,86 @@ export function reviewHTML(s, me, ws) {
 
 /** אירוע Google לפי מזהה – גם מהחודש המוצג וגם מ-90 הימים הבאים. */
 export const findG = (id) => allG().find((g) => g.id === id);
+
+/* =====================================================================
+   הוספה מהירה במשפט אחד: "מחר 18:00 רופאה נועם" → אירוע/משימה עם יום, שעה ומי.
+   בלי AI – זיהוי מילים בלבד. מה שלא זוהה נשאר בכותרת, וכל פרט ניתן לתיקון לפני השמירה.
+   ===================================================================== */
+const QDAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+const QVERBS = /^(לקנות|לשלם|להזמין|להתקשר|לבדוק|לסדר|לשלוח|לתקן|לחדש|להגיש|לקבוע|לנקות|להחזיר|לאסוף|להעביר|לבטל|לחתום|למלא|לברר|לכבס|לבשל|לארגן|להכין|לזכור|לטפל|להוריד|לעדכן|לרשום|להירשם|לפנות)(\s|$)/;
+const QCATS = [[/מילואים|צו 8|שמ"פ/, 'מילואים'], [/רופא|רופאה|בדיקת|בדיקה|תור ל|טיפול|קופ"ח|מכבי/, 'בריאות'], [/הרצאה|מבחן|בחינה|שיעור|תרגול|סמינר|הגשה/, 'לימודים'],
+  [/משמרת|עבודה|ישיבה|פגישת עבודה/, 'עבודה'], [/אולטרסאונד|מעקב הריון|לידה|מיילדת/, 'לידה'], [/הורים|משפחה|אמא|אבא|סבתא|סבא|דייט|ארוחה אצל/, 'זוגיות ומשפחה']];
+const pad2 = (n) => String(n).padStart(2, '0');
+
+/** מפרק משפט לפרטי אירוע או משימה. names = השמות במשק הבית, me = מי שמוסיף, today = YYYY-MM-DD. */
+export function parseQuick(text, names, me, today = todayISO(), cats = DEFAULT_CATS) {
+  let t = ` ${String(text || '').replace(/\s+/g, ' ').trim()} `;
+  const r = { kind: 'event', title: '', date: '', dateEnd: '', start: '', end: '', owner: '', cat: '', hit: {} };
+  const take = (re) => { const m = t.match(re); if (m) t = t.replace(m[0], ' '); return m; };
+  const base = new Date(today + 'T12:00:00');
+  const plus = (n) => isoOf(new Date(base.getTime() + n * 86400000));
+  const dmy = (d, m, y) => {
+    let yy = y ? (+y < 100 ? 2000 + +y : +y) : base.getFullYear();
+    let iso = `${yy}-${pad2(m)}-${pad2(d)}`;
+    if (!y && iso < plus(-31)) iso = `${yy + 1}-${pad2(m)}-${pad2(d)}`; // 03/01 בדצמבר = ינואר הבא
+    return iso;
+  };
+  let m;
+  // משימה מפורשת
+  if (take(/\s(משימה|תזכורת)[:：]?\s/)) r.kind = 'task';
+  // שעות: 18:00-19:30 / 18:00 / ב-18 / בשעה 18
+  if ((m = take(/\s(?:מ-?|ב-?)?(\d{1,2})[:.](\d{2})\s?(?:-|–|עד)\s?(\d{1,2})[:.](\d{2})\s/))) { r.start = `${pad2(m[1])}:${m[2]}`; r.end = `${pad2(m[3])}:${m[4]}`; }
+  else if ((m = take(/\s(?:ב-?|בשעה\s)?([01]?\d|2[0-3]):([0-5]\d)\s/))) r.start = `${pad2(m[1])}:${m[2]}`;
+  else if ((m = take(/\s(?:ב-?|בשעה\s)?([01]?\d|2[0-3])\.(00|15|30|45)\s/))) r.start = `${pad2(m[1])}:${m[2]}`; // 14.30 = שעה; 25.12 = תאריך
+  else if ((m = take(/\s(?:ב-|בשעה\s)(\d{1,2})\s/)) && +m[1] < 24) r.start = `${pad2(m[1])}:00`;
+  take(/\sכל היום\s/); // בלי שעה = כל היום ממילא
+  // "עד" לפני תאריך = משימה עם תאריך יעד
+  const until = /\sעד\s(?=(היום|מחר|מחרתיים|יום|ב?(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)|\d{1,2}[/.]\d{1,2}|סוף השבוע|בעוד))/.test(t);
+  if (until) { t = t.replace(/\sעד\s/, ' '); r.kind = 'task'; }
+  // תאריכים: טווח 25/12-28/12, תאריך 25/12(/2026), מילים
+  if ((m = take(/\s(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?\s?(?:-|–|עד)\s?(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?\s/))) { r.date = dmy(m[1], m[2], m[3]); r.dateEnd = dmy(m[4], m[5], m[6]); }
+  else if ((m = take(/\s(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?\s/))) r.date = dmy(m[1], m[2], m[3]);
+  else if (take(/\sמחרתיים\s/)) r.date = plus(2);
+  else if (take(/\sמחר\s/)) r.date = plus(1);
+  else if (take(/\sהיום\s/)) r.date = plus(0);
+  else if ((m = take(/\sבעוד\s(שבוע|שבועיים|(\d+)\s?ימים|יומיים)\s/))) r.date = plus(m[1] === 'שבוע' ? 7 : m[1] === 'שבועיים' ? 14 : m[1] === 'יומיים' ? 2 : +m[2]);
+  else if (take(/\s(ב?סוף השבוע|בסופ"ש)\s/)) r.date = plus((5 - base.getDay() + 7) % 7 || 7);
+  else {
+    for (let i = 0; i < 7; i++) {
+      if ((m = take(new RegExp(`\\s(?:ב?יום\\s)?ב?${QDAYS[i]}(\\sהבא)?\\s`)))) { r.date = plus((i - base.getDay() + 7) % 7 || 7); break; } // "שישי" / "שישי הבא" = הקרוב
+    }
+  }
+  if (r.dateEnd && r.dateEnd < r.date) r.dateEnd = '';
+  if (r.dateEnd) { r.start = ''; r.end = ''; }
+  // של מי
+  const people = [...names, ...Object.keys(ALIAS)];
+  if (take(/\s(שנינו|ביחד|יחד)\s/)) r.owner = BOTH;
+  else for (const n of people) { if (n && take(new RegExp(`\\s(?:ל|של\\s)?${n}\\s`))) { r.owner = canon(n); break; } }
+  // מה
+  r.title = t.trim().replace(/^[-–,:]\s*|\s*[-–,:]$/g, '').replace(/\s+/g, ' ');
+  if (QVERBS.test(r.title)) r.kind = 'task';
+  r.cat = cats.find((c) => r.title.includes(c)) || '';
+  if (!r.cat) for (const [re, c] of QCATS) if (re.test(r.title) && cats.includes(c)) { r.cat = c; break; }
+  r.hit = { date: !!r.date, time: !!r.start, owner: !!r.owner };
+  if (!r.owner) r.owner = me || '';
+  if (r.kind === 'event' && !r.date) r.date = today;
+  return r;
+}
+
+/** תצוגת התגיות מתחת לשדה ההוספה המהירה. תגית שזוהתה – מודגשת; לחיצה עליה פותחת את הטופס המלא לתיקון. */
+export function quickPreviewHTML(r, names) {
+  if (!r.title) return '<div class="qa-empty">כתבו מה, מתי ומי – למשל "מחר 18:00 רופאה נועם"</div>';
+  const chip = (k, ok, label) => `<button type="button" class="qa-chip ${ok ? 'on' : ''}" data-fix="${k}">${label}</button>`;
+  const task = r.kind === 'task';
+  const when = r.date ? (r.dateEnd ? `${dayTitle(r.date)} – ${dayTitle(r.dateEnd)}` : dayTitle(r.date)) : 'בלי תאריך';
+  const time = r.dateEnd ? 'כמה ימים' : r.start ? (r.end ? `${r.start}–${r.end}` : r.start) : 'כל היום';
+  const dest = task ? 'ייכנס למשימות בלוז' : r.owner === BOTH ? 'ייכנס ללוז של שניכם' : `ייכנס ללוז${r.owner ? ' של ' + esc(r.owner) : ''}`;
+  return `<div class="qa-chips">
+      ${chip('kind', true, task ? '☑️ משימה' : '📅 אירוע')}
+      ${chip('date', r.hit.date, `${task ? 'עד ' : ''}${esc(when)}`)}
+      ${task ? '' : chip('time', r.hit.time, `🕒 ${esc(time)}`)}
+      ${chip('owner', r.hit.owner, `👤 ${esc(r.owner || 'בלי')}`)}
+      ${r.cat ? chip('cat', true, `🏷 ${esc(r.cat)}`) : ''}
+    </div>
+    <div class="qa-card ${ownerCls(r.owner, names)}"><i></i><span>${r.start && !task ? `<b>${r.start}</b> ` : ''}${esc(r.title)}</span><small>${dest}</small></div>`;
+}

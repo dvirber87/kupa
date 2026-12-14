@@ -31,7 +31,7 @@ function applyTheme() { document.documentElement.dataset.theme = config.theme; $
 applyTheme();
 $('#themeBtn').onclick = () => { config.theme = config.theme === 'light' ? 'dark' : 'light'; config.themePicked = true; saveConfig(); applyTheme(); };
 $('#settingsBtn').onclick = openSettings;
-$('#fab').onclick = () => (tab === 'agenda' ? (agMode === 'tasks' ? openTask(null) : openEvent(null)) : openQuickAdd());
+$('#fab').onclick = () => (tab === 'agenda' ? openQuickAgenda(agMode === 'tasks' ? 'task' : 'event') : openQuickAdd());
 document.querySelectorAll('.tabbar button').forEach((b) => (b.onclick = () => go(b.dataset.tab)));
 
 function go(t) {
@@ -947,11 +947,65 @@ function openGEvent(g) {
   });
 }
 
-function openEvent(id, occ, day) {
+/** הוספה מהירה ללוז: משפט אחד → אירוע או משימה. תגית לא נכונה / "טופס מלא" → הטופס הרגיל, ממולא. */
+function openQuickAgenda(mode = 'event') {
+  const s = getState();
+  const names = s.settings.names;
+  const day = agDate < todayISO() ? todayISO() : agDate;
+  let r = null;
+  const parse = (v) => {
+    r = ag.parseQuick(v, names, config.me, todayISO(), ag.evCats(s));
+    if (mode === 'task' && r.kind === 'event' && !r.hit.time && !r.hit.date) r.kind = 'task';
+    if (r.kind === 'event' && !r.hit.date) r.date = day;
+    return r;
+  };
+  const full = () => {
+    closeSheet();
+    if (!r || !r.title) return mode === 'task' ? openTask(null) : openEvent(null);
+    if (r.kind === 'task') return openTask(null, { title: r.title, due: r.date, owner: r.owner, ...(r.start ? { remind: { date: r.date || todayISO(), time: r.start } } : {}) });
+    openEvent(null, null, r.date, { title: r.title, date: r.date, dateEnd: r.dateEnd, start: r.start, end: r.end, owner: r.owner, cat: r.cat });
+  };
+  openSheet(`<h3>${mode === 'task' ? 'משימה חדשה' : 'מה להוסיף ללוז?'}</h3>
+    <input class="in qa-in" id="qa" autocomplete="off" enterkeyhint="done" placeholder="${mode === 'task' ? 'לשלם ארנונה עד ראשון' : 'מחר 18:00 רופאה נועם'}" aria-label="מה, מתי ומי – במשפט אחד">
+    <div id="qaPrev">${ag.quickPreviewHTML({ title: '' }, names)}</div>
+    <div class="row" style="gap:8px;margin-top:12px"><button class="btn block" id="qaSave">שמירה</button><button class="btn ghost" id="qaMore">טופס מלא ›</button></div>
+    <p class="src">מזהה: היום / מחר / ימי השבוע / 25/12, שעה 18:00, שם, ו"עד" או "לקנות…" למשימה. לחיצה על תגית – לתיקון.</p>`, (root) => {
+    const inp = $('#qa', root);
+    const paint = () => { parse(inp.value); $('#qaPrev', root).innerHTML = ag.quickPreviewHTML(r, names); root.querySelectorAll('[data-fix]').forEach((b) => (b.onclick = full)); };
+    inp.oninput = paint;
+    inp.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $('#qaSave', root).click(); } };
+    $('#qaMore', root).onclick = full;
+    $('#qaSave', root).onclick = () => {
+      parse(inp.value);
+      if (!r.title) { inp.focus(); return toast('כתבו מה – למשל "רופאה"'); }
+      if (r.kind === 'task') {
+        if (r.start) return full(); // שעה במשימה = תזכורת – מאשרים בטופס
+        update((st) => { st.tasks.push(touch({ id: uid(), done: false, area: '', note: '', recurring: '', title: r.title, due: r.date, owner: r.owner })); });
+        closeSheet(); toast('משימה נוספה ✓');
+        if (tab === 'agenda') render();
+        return;
+      }
+      const data = { title: r.title, owner: r.owner, date: r.date, dateEnd: r.dateEnd, start: r.start, end: r.end, cat: r.cat, place: '', note: '', repeat: '', until: '' };
+      let saved;
+      update((st) => { st.events ||= []; saved = touch(ag.newEvent(data)); st.events.push(saved); });
+      closeSheet();
+      agDate = r.date;
+      if (tab === 'agenda') render();
+      if (!connected()) return toast('נשמר בלוז ✓');
+      toast('נשמר בלוז ✓ · מוסיף ליומן Google…');
+      api('event', { event: saved, defaultOwner: '' })
+        .then((x) => { update((st) => { const y = st.events.find((z) => z.id === saved.id); if (y) { y.gid = x.gid; touch(y); } }); toast(`נוסף גם ליומן Google${x.calendarOf ? ' של ' + x.calendarOf : ''} ✓`); })
+        .catch((err) => toast(err.message === 'unknown_action' ? 'השרת עוד לא עודכן – נשמר רק בלוז' : 'ליומן Google לא נוסף: ' + err.message));
+    };
+    setTimeout(() => inp.focus(), 50);
+  });
+}
+
+function openEvent(id, occ, day, pre = {}) {
   const s = getState();
   const names = s.settings.names;
   const base = day || (agDate < todayISO() ? todayISO() : agDate);
-  const e = id ? s.events.find((x) => x.id === id) : { title: '', date: base, start: '', end: '', owner: config.me, place: '', note: '', repeat: '', until: '' };
+  const e = id ? s.events.find((x) => x.id === id) : { title: '', date: base, start: '', end: '', owner: config.me, place: '', note: '', repeat: '', until: '', ...pre };
   if (!e) return;
   const canG = connected();
   let owner = e.owner || config.me;
@@ -1018,9 +1072,9 @@ function openEvent(id, occ, day) {
   });
 }
 
-function openTask(id) {
+function openTask(id, pre = {}) {
   const s = getState();
-  const t = id ? s.tasks.find((x) => x.id === id) : { title: '', due: '', owner: config.me, area: '', note: '' };
+  const t = id ? s.tasks.find((x) => x.id === id) : { title: '', due: '', owner: config.me, area: '', note: '', ...pre };
   openSheet(`<h3>${id ? 'משימה' : 'משימה חדשה'}</h3>
     <label class="f">מה צריך לעשות</label><input class="in" id="tt" value="${esc(t.title)}">
     <div class="grid2"><div><label class="f">עד מתי</label><input class="in" id="td" type="date" value="${t.due || ''}"></div>
