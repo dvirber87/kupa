@@ -76,7 +76,7 @@ export function itemsInRange(s, from, to) {
   const out = [];
   const appIds = new Set();
   for (const e of s.events || []) {
-    if (e.deleted) continue;
+    if (e.deleted || e.where || e.review) continue; // "איפה אני" וסימון סקירה – לא אירועים ביומן
     appIds.add(e.id);
     const dates = [];
     if (e.repeat === 'weekly') {
@@ -100,7 +100,7 @@ export function itemsInRange(s, from, to) {
   }
   for (const t of s.tasks || []) {
     if (t.deleted || !t.due || t.due < from || t.due > to) continue;
-    out.push({ key: 't' + t.id, kind: 'task', title: t.title, date: t.due, start: '', end: '', owner: t.owner, ref: t.id, done: t.done, area: t.area });
+    out.push({ key: 't' + t.id, kind: 'task', title: t.title, date: t.due, start: '', end: '', owner: t.owner, ref: t.id, done: t.done, area: t.area, remind: t.remind && t.remind.ids && t.remind.ids.length ? t.remind.time : '' });
   }
   // צעדים של מטרות עם תאריך
   for (const g of s.goals || []) {
@@ -147,7 +147,8 @@ function row(it, names) {
   const time = it.late ? `<b>${ddmm(it.date)}</b>` : it.start ? `<b>${it.start}</b>${it.end ? `<span>${it.end}</span>` : ''}` : it.kind === 'task' ? '<b>משימה</b>' : it.kind === 'step' ? '<b>צעד</b>' : '<b>כל היום</b>';
   const who = it.owner || '';
   const src = (it.d1 ? ` · ${ddmm(it.d1)}–${ddmm(it.d2)}` : '')
-    + (it.kind === 'gcal' ? ' · Google' : check ? (it.area ? ' · ' + esc(it.area) : '') : it.repeat === 'weekly' ? ' · כל שבוע 🔁' : '');
+    + (it.kind === 'gcal' ? ' · Google' : check ? (it.area ? ' · ' + esc(it.area) : '') : it.repeat === 'weekly' ? ' · כל שבוע 🔁' : '')
+    + (it.remind && !it.done ? ` · ⏰ ${it.remind}` : '');
   const row1 = `<button class="ag-row ${ownerCls(who, names)} ${it.done ? 'done' : ''} ${fresh.has(it.ref) ? 'nw' : ''}" data-it="${esc(it.key)}">
     <span class="ag-time">${time}</span>
     <span class="ag-main"><span class="t">${check && !it.late ? (it.done ? '✓ ' : '☐ ') : ''}${esc(it.title)}</span>
@@ -197,6 +198,7 @@ export function dayHTML(s, iso, filter, cat = '') {
   const timed = list.filter((i) => i.start);
   const free = freeTogether(all, iso);
   return `
+    ${whereHTML(s, iso)}
     ${iso >= today ? `<div class="ag-free">🤝 ${free.length ? `פנויים ביחד: <b>${free.slice(0, 3).join(' · ')}</b>` : 'אין חלון פנוי משותף של שעה ביום הזה'}</div>` : ''}
     <section class="card ag-day ${iso === today ? 'today' : ''}">
       ${list.length ? `<div class="ag-list">${[...allDay, ...timed].map((i) => row(i, names)).join('')}</div>` : emptyDay(iso)}
@@ -242,9 +244,10 @@ export function weekHTML(s, iso, filter, cat = '') {
     days += `<section class="card ag-day ${d === today ? 'today' : ''} ${d < today ? 'past' : ''}" id="ag-${d}">
       <div class="ag-dayhead"><button class="ag-dname" data-day="${d}"><b>${dayTitle(d)}</b>${d === today ? '<span class="ag-now">היום</span>' : ''}</button>
         <button class="ag-add" data-add="${d}" aria-label="הוספת אירוע ב${dayTitle(d)}">+</button></div>
+      ${whereHTML(s, d)}
       ${its.length ? `<div class="ag-list">${its.map((x) => row(x, names)).join('')}</div>` : emptyDay(d)}</section>`;
   }
-  return `<div class="ag-strip">${strip}</div>${days}${weekHours(items, names, filter)}`;
+  return `<div class="ag-strip">${strip}</div>${days}${weekHours(items, names, filter)}<button class="ag-addline ag-rvlink" data-review="${ws}">🗓 סקירת השבוע ›</button>`;
 }
 
 export function monthHTML(s, iso, filter, cat = '') {
@@ -341,7 +344,10 @@ export function changesSince(s, me) {
   const since = seenAt(); const sinceMs = Date.parse(since);
   const out = [];
   const other = (by) => by && by !== me;
-  for (const e of s.events || []) if (other(e.by) && (e.updatedAt || '') > since) out.push({ ref: e.id, key: e.deleted ? '' : e.id + '@' + e.date, who: e.by, title: e.title, date: e.date, what: e.deleted ? 'אירוע נמחק' : 'אירוע' });
+  for (const e of s.events || []) if (other(e.by) && (e.updatedAt || '') > since) out.push(
+    e.where ? { ref: e.id, key: '', who: canon(e.by), title: '📍 ' + e.title, date: e.date, what: 'איפה אני' }
+    : e.review ? { ref: e.id, key: '', who: canon(e.by), title: 'סקירת השבוע ✓', date: e.date, what: 'עבר/ה על השבוע' }
+    : { ref: e.id, key: e.deleted ? '' : e.id + '@' + e.date, who: canon(e.by), title: e.title, date: e.date, what: e.deleted ? 'אירוע נמחק' : 'אירוע' });
   for (const t of s.tasks || []) if (other(t.by) && (t.updatedAt || '') > since) out.push({ ref: t.id, key: t.deleted ? '' : 't' + t.id, who: t.by, title: t.title, date: t.due || '', what: t.deleted ? 'משימה נמחקה' : t.done ? 'משימה בוצעה ✓' : 'משימה' });
   for (const g of s.goals || []) if (other(g.by) && (g.updatedAt || '') > since) out.push({ ref: g.id, key: '', who: g.by, title: '🎯 ' + g.name, date: '', what: g.deleted ? 'מטרה נמחקה' : 'מטרה' });
   const mine = readJ(MINE, {});
@@ -397,7 +403,7 @@ export function gaps(s, me) {
     out.push({ id: 'pd:' + x.ref + ':' + x.d1 + ':' + x.d2 + ':' + inside, icon: birth ? '👶' : '🗓', go: x.key,
       text: `${x.title} (${x.owner})`, when: `${rng(x.d1, x.d2)} · ${n} ימים`
         + (birth ? ' – כולל את תאריך הלידה!' : '')
-        + (inside ? ` · ${inside} משימות של ${x.owner} נופלות בתקופה הזו` : '') });
+        + (inside === 1 ? ` · משימה אחת של ${x.owner} נופלת בתקופה הזו` : inside ? ` · ${inside} משימות של ${x.owner} נופלות בתקופה הזו` : '') });
   }
   // 4. שנינו לא זמינים באותם ימים
   for (let i = 0; i < periods.length; i++) for (let j = i + 1; j < periods.length; j++) {
@@ -414,12 +420,100 @@ export function gapOk(id) { const a = readJ(GAPS_OK, []); a.push(id); try { loca
 
 /** כרטיס "תיאום" בראש הלוז: שורה של מה חדש + עד 2 פערים. ריק אם אין כלום. */
 export function pulseHTML(s, me, changes, gapList, showAll) {
-  if (!changes.length && !gapList.length) return '';
+  const rvWs = reviewDue(s, me);
+  if (!changes.length && !gapList.length && !rvWs) return '';
   const whoNew = [...new Set(changes.map((c) => c.who))].join(' ו');
   const shown = showAll ? gapList : gapList.slice(0, 2);
   return `<section class="ag-pulse">
+    ${rvWs ? `<button class="ag-new ag-rv" data-review="${rvWs}"><i></i><b>🗓 סקירת השבוע</b><span>5 דקות לתכנן ביחד ›</span></button>` : ''}
     ${changes.length ? `<button class="ag-new" id="agNew"><i></i><b>${changes.length} ${changes.length === 1 ? 'שינוי' : 'שינויים'} של ${esc(whoNew)}</b><span>מאז הפעם הקודמת ›</span></button>` : ''}
     ${shown.map((g) => `<div class="ag-gap"><button class="ag-gt" data-gap="${esc(g.go || '')}">${g.icon} ${esc(g.text)}${g.when ? `<small>${esc(g.when)}</small>` : ''}</button><button class="ag-gx" data-gapok="${esc(g.id)}" aria-label="ידוע, להסתיר">✓</button></div>`).join('')}
     ${gapList.length > 2 && !showAll ? `<button class="ag-more" id="agGapsAll">עוד ${gapList.length - 2} ›</button>` : ''}
   </section>`;
 }
+
+/* =====================================================================
+   "איפה אני היום": שורה דקה בכל יום – מה כל אחד מאיתנו עושה באותו יום
+   ===================================================================== */
+export const WHERE_PICKS = ['בבית', 'בעבודה', 'בלימודים', 'במילואים', 'בחוץ', 'אצל המשפחה'];
+const short = (t) => { const x = String(t || '').trim(); return x.length > 22 ? x.slice(0, 21) + '…' : x; };
+
+/** לכל אחד: מה שבחר ביד לאותו יום, ואם לא בחר – אירוע של כל היום שלו (או של שנינו). */
+export function whereOf(s, d) {
+  const names = s.settings.names || [];
+  const out = {};
+  for (const e of s.events || []) if (!e.deleted && e.where && e.date === d && names.includes(e.owner)) out[e.owner] = { text: e.title, manual: true, id: e.id };
+  const allDay = itemsInRange(s, d, d).filter((x) => (x.kind === 'event' || x.kind === 'gcal') && !x.start);
+  for (const n of names) {
+    if (out[n]) continue;
+    const it = allDay.find((x) => x.owner === n) || allDay.find((x) => x.owner === BOTH);
+    if (it) out[n] = { text: it.title, manual: false };
+  }
+  return out;
+}
+
+/** השורה עצמה. היום והלאה – אפשר ללחוץ ולעדכן "איפה אני". אם asText – בלי כפתור (לכרטיס במסך הבית). */
+export function whereHTML(s, d, asText = false) {
+  const names = s.settings.names || [];
+  const w = whereOf(s, d);
+  const parts = names.filter((n) => w[n]).map((n) => `<span class="${ownerCls(n, names)}"><i></i>${esc(n)}: ${esc(short(w[n].text))}</span>`).join('');
+  if (asText) return parts ? `<div class="ag-where">${parts}</div>` : '';
+  if (d < todayISO()) return parts ? `<div class="ag-where">${parts}</div>` : '';
+  return `<button class="ag-where" data-where="${d}">${parts || '<span class="ag-where-e">📍 איפה כל אחד? לעדכון</span>'}</button>`;
+}
+
+/* =====================================================================
+   סקירת שבוע: ממוצאי שבת עד יום שני – כרטיס אחד לתכנן ביחד, "עברתי על זה"
+   ===================================================================== */
+/** איזה שבוע סוקרים עכשיו (ראשון שלו), או '' אם זה לא הזמן. */
+export function reviewWeek(now = new Date()) {
+  const dow = now.getDay(); const t = isoOf(now);
+  if (dow === 6 && now.getHours() >= 17) return addDays(t, 1);
+  if (dow === 0 || dow === 1) return weekStart(t);
+  return '';
+}
+/** מי כבר עבר על השבוע הזה (סימון נשמר כ"אירוע" נסתר, כדי שיסתנכרן לשני הטלפונים בלי לדרוס הגדרות). */
+export function reviewedBy(s, ws) {
+  const out = {};
+  for (const e of s.events || []) if (!e.deleted && e.review && e.date === ws) out[canon(e.owner)] = e.updatedAt || true;
+  return out;
+}
+export function reviewDue(s, me) { const ws = reviewWeek(); return ws && !reviewedBy(s, ws)[me] ? ws : ''; }
+
+/** תוכן הסקירה: כל יום בשורה, מה לא משובץ, ערבים פנויים ביחד, ומה דורש תשומת לב. */
+export function reviewHTML(s, me, ws) {
+  const names = s.settings.names || [];
+  const we = addDays(ws, 6);
+  const items = itemsInRange(s, ws, we);
+  const done = reviewedBy(s, ws);
+  let daysH = '';
+  const freeEves = [];
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(ws, i);
+    const its = items.filter((x) => x.date === d && x.kind !== 'task' && x.kind !== 'step');
+    const tasks = items.filter((x) => x.date === d && (x.kind === 'task' || x.kind === 'step') && !x.done).length;
+    const w = whereOf(s, d);
+    const wh = names.filter((n) => w[n]).map((n) => `<span class="${ownerCls(n, names)}"><i></i>${esc(short(w[n].text))}</span>`).join('');
+    // ערב פנוי לשניים: אין אירוע עם שעה בין 19:00 ל-21:00, ואף אחד לא "בחוץ" כל היום (מילואים, תקופה של כמה ימים)
+    const away = its.some((x) => !x.start && (x.d1 || x.cat === 'מילואים' || /מילואים/.test(x.title)))
+      || names.some((n) => w[n] && w[n].manual && /מילואים|בחוץ/.test(w[n].text));
+    const eve = !away && freeTogether(itemsInRange(s, d, d), d).some((r) => r.slice(0, 5) <= '19:00' && r.slice(-5) >= '21:00');
+    if (eve && d >= todayISO()) freeEves.push(DOW[i]);
+    const cnt = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
+    daysH += `<button class="rv-day" data-day="${d}"><b>${DOW[i]} ${ddmm(d)}</b><span class="rv-w">${wh}</span><span class="rv-n">${its.length ? cnt(its.length, 'אירוע אחד', 'אירועים') : 'פנוי'}${tasks ? ` · ${cnt(tasks, 'משימה', 'משימות')}` : ''}</span></button>`;
+  }
+  const open = items.filter((x) => takeable(x));
+  const warn = gaps(s, me).filter((g) => !g.id.startsWith('un:')).slice(0, 4); // "בלי אחראי" כבר מופיע למעלה
+  const late = lateItems(s).length;
+  return `<h3>🗓 סקירת השבוע <span class="muted small">${rng(ws, we)}</span></h3>
+    <div class="rv-who">${names.map((n) => `<span class="${ownerCls(n, names)}"><i></i>${esc(n)} ${done[n] ? 'עבר/ה ✓' : 'עוד לא'}</span>`).join('')}</div>
+    <div class="rv-days">${daysH}</div>
+    ${freeEves.length ? `<p class="rv-line">🤝 ערב פנוי לשניכם: <b>${freeEves.join(', ')}</b></p>` : ''}
+    ${open.length ? `<div class="section-title">בלי אחראי השבוע</div><div class="ag-list">${open.map((x) => `<div class="ag-trow"><span class="rv-t">${esc(x.title)} <span class="muted small">${ddmm(x.date)}</span></span><button class="ag-take" data-take="${esc(x.key)}">עליי</button></div>`).join('')}</div>` : ''}
+    ${warn.length ? `<div class="section-title">שימו לב</div>${warn.map((g) => `<p class="rv-line">${g.icon} ${esc(g.text)}${g.when ? ` <span class="muted small">${esc(g.when)}</span>` : ''}</p>`).join('')}` : ''}
+    ${late ? `<p class="rv-line">⏰ ${late} משימות באיחור מחכות</p>` : ''}
+    <button class="btn block" id="rvOk" style="margin-top:14px">${done[me] ? 'עברתי ✓' : 'עברתי על זה ✓'}</button>`;
+}
+
+/** אירוע Google לפי מזהה – גם מהחודש המוצג וגם מ-90 הימים הבאים. */
+export const findG = (id) => allG().find((g) => g.id === id);

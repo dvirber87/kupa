@@ -171,6 +171,8 @@ function agendaBrief(s) {
   const lines = b.upcoming.slice(0, 3).map((i) => `<div class="ag-brief-line ${ag.ownerCls(i.owner, names)}"><i></i><span>${i.start ? `<b>${i.start}</b> ` : ''}${esc(i.title)}</span><span class="muted small">${esc(i.owner || '')}</span></div>`).join('');
   return `<button class="card ag-brief" id="agBrief">
     <div class="row"><span class="muted small">היום בלוז</span><span class="muted small">${b.late ? `<span class="tag bad">${b.late} באיחור</span> ` : ''}›</span></div>
+    ${ag.whereHTML(s, todayISO(), true)}
+    ${ag.reviewDue(s, config.me) ? '<div class="ag-brief-rv">🗓 סקירת השבוע מחכה לך ›</div>' : ''}
     ${lines || '<div class="muted" style="margin-top:6px">אין עוד כלום בלוז היום</div>'}
     ${b.upcoming.length > 3 ? `<div class="src" style="margin-top:4px">ועוד ${b.upcoming.length - 3}…</div>` : ''}
   </button>`;
@@ -537,7 +539,7 @@ function taskRow(t) {
   const tag = t.done ? '' : d == null ? '' : d < 0 ? `<span class="tag bad">באיחור ${-d} ימים</span>` : d === 0 ? '<span class="tag warn">היום</span>' : d <= 7 ? `<span class="tag warn">עוד ${d} ימים</span>` : `<span class="tag">${fmtDate(t.due)}</span>`;
   return `<div class="task ${t.done ? 'done' : ''}"><button class="check" data-done="${t.id}" aria-label="סימון כבוצע">${t.done ? '✓' : ''}</button>
     <div class="main" data-task="${t.id}" style="cursor:pointer;flex:1"><div class="t">${esc(t.title)}</div>
-    <div class="s muted small">${t.owner ? esc(t.owner) : ''}${t.area ? ' · ' + esc(t.area) : ''}${t.recurring ? ' · חודשי 🔁' : ''} ${tag}</div></div>
+    <div class="s muted small">${t.owner ? esc(t.owner) : ''}${t.area ? ' · ' + esc(t.area) : ''}${t.recurring ? ' · חודשי 🔁' : ''}${t.remind && !t.done ? ' · ⏰ ' + esc(t.remind.time) : ''} ${tag}</div></div>
     ${!t.done && (!t.owner || t.owner === ag.BOTH) ? `<button class="ag-take" data-take="t${t.id}">עליי</button>` : ''}</div>`;
 }
 function bindTasks(root) {
@@ -546,12 +548,14 @@ function bindTasks(root) {
   root.querySelectorAll('[data-task]').forEach((b) => (b.onclick = () => openTask(b.dataset.task)));
 }
 function toggleTask(id) {
+  const cur = getState().tasks.find((x) => x.id === id);
+  if (cur && !cur.done) dropReminder(id); // בוצע → התזכורת יורדת מהיומן
   update((st) => {
     const t = st.tasks.find((x) => x.id === id);
     t.done = !t.done; touch(t);
     if (t.done && t.recurring === 'monthly' && t.due) {
       const nextDue = addMonths(monthKey(t.due), 1) + t.due.slice(7);
-      if (!st.tasks.some((x) => !x.deleted && x.title === t.title && x.due === nextDue)) st.tasks.push(touch({ ...t, id: uid(), due: nextDue, done: false }));
+      if (!st.tasks.some((x) => !x.deleted && x.title === t.title && x.due === nextDue)) { const { remind, ...rest } = t; st.tasks.push(touch({ ...rest, id: uid(), due: nextDue, done: false })); }
     }
   });
 }
@@ -637,6 +641,8 @@ function agendaView(s) {
   }));
   const ga = $('#agGapsAll'); if (ga) ga.onclick = () => { agGapsAll = true; render(); };
   view.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => openEvent(null, null, b.dataset.add)));
+  view.querySelectorAll('[data-where]').forEach((b) => (b.onclick = () => openWhere(b.dataset.where)));
+  view.querySelectorAll('[data-review]').forEach((b) => (b.onclick = () => openReview(b.dataset.review)));
   view.querySelectorAll('[data-jump]').forEach((b) => (b.onclick = () => {
     const el = document.getElementById('ag-' + b.dataset.jump);
     if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 70, behavior: 'smooth' });
@@ -697,8 +703,55 @@ function openAgendaItem(key) {
   const at = key.lastIndexOf('@'); // מזהי Google כוללים @ בעצמם
   const id = key.slice(0, at); const day = key.slice(at + 1);
   if (key[0] === 'e') return openEvent(id, day);
-  const g = ag.gcalInfo.events.find((x) => x.id === id);
+  const g = ag.findG(id);
   if (g) openGEvent(g);
+}
+
+/** "איפה אני" ביום מסוים: בחירה מהירה, או טקסט חופשי. נשמר כאירוע נסתר (where) שמסתנכרן לשני הטלפונים. */
+function openWhere(day) {
+  const s = getState();
+  const me = config.me;
+  const mine = (s.events || []).find((e) => !e.deleted && e.where && e.date === day && e.owner === me);
+  const auto = ag.whereOf({ ...s, events: (s.events || []).filter((e) => e !== mine) }, day)[me];
+  openSheet(`<h3>איפה אני ב${esc(ag.dayTitle(day))}?</h3>
+    ${auto ? `<p class="src">מהיומן: ${esc(auto.text)}. מה שתבחר/י כאן יחליף את זה בשורה.</p>` : ''}
+    <div class="chips" id="whPick">${ag.WHERE_PICKS.map((w) => `<button class="chip ${mine && mine.title === w ? 'on' : ''}" data-w="${w}">${w}</button>`).join('')}</div>
+    <label class="f">או במילים שלך</label>
+    <input class="in" id="whTxt" maxlength="30" placeholder="למשל: בתל אביב עד 18:00" value="${mine && !ag.WHERE_PICKS.includes(mine.title) ? esc(mine.title) : ''}">
+    <div class="row" style="gap:8px;margin-top:14px"><button class="btn block" id="whSave">שמירה</button>${mine ? '<button class="btn ghost" id="whClr">ניקוי</button>' : ''}</div>`, (root) => {
+    const save = (text) => {
+      const t = String(text || '').trim().slice(0, 30);
+      if (!t) return toast('בחר/י או כתוב/כתבי משהו');
+      update((st) => {
+        const x = (st.events || []).find((e) => !e.deleted && e.where && e.date === day && e.owner === me);
+        if (x) { x.title = t; touch(x); } else st.events.push(touch({ id: 'w' + uid(), where: true, title: t, date: day, owner: me }));
+      });
+      closeSheet(); toast('עודכן ✓');
+    };
+    root.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => save(b.dataset.w)));
+    $('#whSave', root).onclick = () => save($('#whTxt', root).value);
+    const clr = $('#whClr', root);
+    if (clr) clr.onclick = () => { update((st) => { const x = st.events.find((e) => e.id === mine.id); if (x) { x.deleted = true; touch(x); } }); closeSheet(); };
+  });
+}
+
+/** סקירת שבוע: חלון אחד, ואז "עברתי על זה" – הצד השני רואה שעברת. */
+function openReview(ws) {
+  const paint = (root) => {
+    const s = getState();
+    root.innerHTML = ag.reviewHTML(s, config.me, ws);
+    root.querySelectorAll('[data-take]').forEach((b) => (b.onclick = () => { takeItem(b.dataset.take); paint(root); }));
+    root.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => { closeSheet(); agDate = b.dataset.day; agMode = 'day'; go('agenda'); }));
+    $('#rvOk', root).onclick = () => {
+      update((st) => {
+        const id = 'rv' + ws + config.me;
+        const x = (st.events || []).find((e) => e.id === id);
+        if (x) { x.deleted = false; touch(x); } else st.events.push(touch({ id, review: true, title: 'סקירת שבוע', date: ws, owner: config.me }));
+      });
+      closeSheet(); toast('מעולה ✓ שבוע טוב');
+    };
+  };
+  openSheet('<div id="rvBody"></div>', (root) => paint($('#rvBody', root)));
 }
 
 /** בחירת נושא לאירוע (צ׳יפים). */
@@ -856,22 +909,52 @@ function openTask(id) {
     <div><label class="f">מי</label><select class="in" id="to">${[...s.settings.names, 'שנינו'].map((n) => `<option ${n === t.owner ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
     <label class="f">הערה</label><textarea class="in" id="tn" rows="3">${esc(t.note || '')}</textarea>
     <label class="f"><input type="checkbox" id="tr" ${t.recurring ? 'checked' : ''}> חוזרת כל חודש</label>
+    <div class="rm-box">
+      <label class="f rm-on"><input type="checkbox" id="rOn" ${t.remind ? 'checked' : ''}> ⏰ תזכורת בטלפון</label>
+      <div class="grid2 rm-when" ${t.remind ? '' : 'hidden'}><input class="in" id="rD" type="date" value="${(t.remind && t.remind.date) || t.due || todayISO()}"><input class="in" id="rT" type="time" value="${(t.remind && t.remind.time) || '09:00'}"></div>
+      <p class="src rm-note" ${t.remind ? '' : 'hidden'}>ההתראה קופצת ביומן Google של מי שהמשימה שלו (של שנינו – אצל שניכם), בדיוק בשעה הזו. כשמסמנים "בוצע" – היא נמחקת.</p>
+    </div>
     <div class="row" style="gap:8px;margin-top:14px"><button class="btn block" id="ts">שמירה</button>
-    ${id ? '<button class="btn ghost" id="tc" title="הוספה ליומן Google">📅 ליומן</button><button class="btn danger" id="tx">מחיקה</button>' : ''}</div>`, (root) => {
+    ${id ? '<button class="btn danger" id="tx">מחיקה</button>' : ''}</div>`, (root) => {
+    const rOn = $('#rOn', root);
+    rOn.onchange = () => root.querySelectorAll('.rm-when, .rm-note').forEach((el) => (el.hidden = !rOn.checked));
     $('#ts', root).onclick = () => {
       const data = { title: $('#tt', root).value.trim(), due: $('#td', root).value, owner: $('#to', root).value, note: $('#tn', root).value, recurring: $('#tr', root).checked ? 'monthly' : '' };
       if (!data.title) return toast('חסרה כותרת');
-      update((st) => { if (id) { Object.assign(st.tasks.find((x) => x.id === id), data); touch(st.tasks.find((x) => x.id === id)); } else st.tasks.push(touch({ id: uid(), done: false, area: '', ...data })); });
+      const want = rOn.checked ? { date: $('#rD', root).value, time: $('#rT', root).value } : null;
+      if (want && (!want.date || !want.time)) return toast('לתזכורת צריך תאריך ושעה');
+      const tid = id || uid();
+      update((st) => { if (id) { Object.assign(st.tasks.find((x) => x.id === id), data); touch(st.tasks.find((x) => x.id === id)); } else st.tasks.push(touch({ id: tid, done: false, area: '', ...data })); });
       closeSheet(); toast('נשמר');
+      const old = t.remind && t.remind.ids && t.remind.ids.length ? t.remind : null;
+      const sig = (r) => (r ? [r.date, r.time, r.owner, r.title].join('|') : '');
+      if (sig(want && { ...want, owner: data.owner, title: data.title }) !== sig(old)) syncReminder(tid, want, old);
     };
-    if (id) {
-      $('#tx', root).onclick = () => { update((st) => { const x = st.tasks.find((y) => y.id === id); x.deleted = true; touch(x); }); closeSheet(); };
-      $('#tc', root).onclick = async () => {
-        if (!t.due) return toast('צריך תאריך כדי להוסיף ליומן');
-        try { await api('calendar', { task: t }); toast('נוסף ליומן Google עם תזכורת ✓'); } catch (e) { toast(e.message === 'not_configured' ? 'צריך קודם לחבר את Google Sheets בהגדרות' : 'לא הצלחתי: ' + e.message); }
-      };
-    }
+    if (id) $('#tx', root).onclick = () => { dropReminder(id); update((st) => { const x = st.tasks.find((y) => y.id === id); x.deleted = true; touch(x); }); closeSheet(); };
   });
+}
+
+/** קובע / מעדכן / מבטל תזכורת ביומן Google למשימה. ה-ids נשמרים במשימה כדי שאפשר יהיה למחוק אחר כך. */
+async function syncReminder(tid, want, old) {
+  if (!connected()) { if (want) toast('תזכורת ביומן צריכה שהקופה תהיה מחוברת לשרת'); return; }
+  const setR = (r) => update((st) => { const x = st.tasks.find((y) => y.id === tid); if (!x) return; if (r) x.remind = r; else delete x.remind; touch(x); });
+  try {
+    if (!want) { if (old) await api('unremind', { ids: old.ids }); setR(null); return; }
+    const t = getState().tasks.find((x) => x.id === tid);
+    const r = await api('remind', { task: { id: tid, title: t.title, note: t.note || '' }, date: want.date, time: want.time, owner: t.owner, old: old ? old.ids : [] });
+    setR({ ...want, owner: t.owner, title: t.title, ids: r.ids });
+    toast(r.missing && r.missing.length ? `⏰ נקבע · ליומן של ${r.missing.join(', ')} עוד אין גישה` : `⏰ תזכורת ב-${fmtDate(want.date).slice(0, 5)} ${want.time} ✓`);
+  } catch (e) {
+    toast(e.message === 'no_calendar' ? 'אין גישה ליומן של מי שהמשימה שלו – התזכורת לא נקבעה' : e.message === 'unknown_action' ? 'צריך לעדכן את השרת' : 'התזכורת לא נקבעה: ' + e.message);
+  }
+}
+/** משימה בוצעה או נמחקה – מורידים את התזכורת מהיומן (בשקט). */
+function dropReminder(tid) {
+  const t = getState().tasks.find((x) => x.id === tid);
+  if (!t || !t.remind) return;
+  const ids = t.remind.ids || [];
+  update((st) => { const x = st.tasks.find((y) => y.id === tid); if (x) { delete x.remind; touch(x); } }, { silent: true });
+  if (ids.length && connected()) api('unremind', { ids }).catch(() => {});
 }
 
 /* ---------------- FUTURE ---------------- */
