@@ -166,7 +166,7 @@ function todayCard(s, streak) {
         <div><span>פחות הכרחיות (לפי ממוצע)</span><b>${nis(p.essentials)}</b></div>
         <div><span>פחות חיסכון</span><b>${nis(p.saving)}</b></div>
         <div class="tc-sum"><span>גמיש לכל החודש</span><b class="${p.free < 0 ? 'bad-t' : ''}">${p.free < 0 ? 'חסר ' : ''}${nis(Math.abs(p.free))}</b></div>
-        ${p.free > 0 ? `<div><span>יצא עד היום על גמיש${p.essOver ? ' (כולל חריגה בהכרחיות)' : ''}</span><b>${nis(used)}</b></div>` : ''}
+        ${used > 0 ? `<div><span>יצא עד היום על גמיש${p.essOver ? ' (כולל חריגה בהכרחיות)' : ''}</span><b>${nis(used)}</b></div>` : ''}
       </div>
       <div class="ess-l"><span>הכרחיות: יצא ${nis(p.essSpent)} מתוך ממוצע ${nis(p.essentials)}</span></div>
       <div class="pace-bar ess-bar" aria-hidden="true"><span style="width:${essPct}%"></span></div>
