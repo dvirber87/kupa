@@ -44,6 +44,14 @@ function go(t) {
 function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2600); }
 
 function openSheet(html, onMount) {
+  // כפתור חץ קבוע להורדת החלון – כדי לא לחפש איפה ללחוץ מחוץ לו
+  if (!$('.sheet-x')) {
+    const x = document.createElement('button');
+    x.className = 'sheet-x'; x.type = 'button'; x.setAttribute('aria-label', 'סגירת החלון');
+    x.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    x.onclick = closeSheet;
+    $('.sheet-panel').insertBefore(x, $('#sheetBody'));
+  }
   $('#sheetBody').innerHTML = html;
   $('#sheet').hidden = false;
   $('.sheet-panel')?.scrollTo(0, 0);
@@ -132,7 +140,7 @@ function quickActs(s) {
     ${b('import', '⇪', 'ייבוא', impSub, impAgo == null || impAgo > 7 ? 'warn' : '')}
     ${unc ? b('uncat', '🏷', 'לסווג', unc === 1 ? 'תנועה אחת' : `${unc} תנועות`, 'warn') : b('tx', '☰', 'תנועות')}
     ${goals.openMoney(s).length ? b('deposit', '🐷', 'הפקדה', 'למטרות') : b('goals', '🎯', 'מטרות')}
-    ${b('advisor', '💬', 'יועץ')}
+    ${b('levers', '🎚', 'מה אם', 'לשנות ולראות')}
   </div>`;
 }
 
@@ -316,6 +324,7 @@ function act(what, extra) {
   if (what === 'goals') { futMode = 'goals'; return go('future'); }
   if (what === 'shop') return openShop();
   if (what === 'deposit') return openGoalDeposit();
+  if (what === 'levers') return openLevers();
   if (['home', 'money', 'agenda', 'future', 'advisor'].includes(what)) return go(what);
 }
 
