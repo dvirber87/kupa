@@ -861,6 +861,7 @@ function agendaView(s) {
   const late = $('#agLate');
   if (late) late.ontoggle = () => { agLateOpen = late.open; const h = late.querySelector('.ag-late-h'); if (h) h.textContent = late.open ? 'סגירה' : 'פתיחה'; };
   view.querySelectorAll('[data-tick]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); tickItem(b.dataset.tick); }));
+  view.querySelectorAll('[data-snooze]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); snoozeKey(b.dataset.snooze); }));
   view.querySelectorAll('[data-take]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); takeItem(b.dataset.take); }));
   const nw = $('#agNew'); if (nw) nw.onclick = () => openChanges(changes);
   view.querySelectorAll('[data-gapok]').forEach((b) => (b.onclick = () => { ag.gapOk(b.dataset.gapok); render(); }));
@@ -894,6 +895,15 @@ function agendaView(s) {
 }
 
 /** סימון משימה או צעד כבוצע ישר מהלוז (בלי לפתוח חלון). */
+/** דחיית משימה/צעד שבאיחור: "key|3" (ימים) או "key|next" (יום ראשון הבא). */
+function snoozeKey(v) {
+  const at = v.lastIndexOf('|');
+  const key = v.slice(0, at), days = v.slice(at + 1);
+  let res = null;
+  update((st) => { res = ag.snoozeItem(st, key, days); if (res) touch(res.obj); });
+  if (res) toast(`נדחה ל-${fmtDate(res.to)}`);
+}
+
 function tickItem(key) {
   if (key[0] === 't') { toggleTask(key.slice(1)); return toast('בוצע ✓'); }
   if (key[0] !== 's') return;
@@ -971,6 +981,8 @@ function openReview(ws) {
     const s = getState();
     root.innerHTML = ag.reviewHTML(s, config.me, ws);
     root.querySelectorAll('[data-take]').forEach((b) => (b.onclick = () => { takeItem(b.dataset.take); paint(root); }));
+    root.querySelectorAll('[data-tick]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); tickItem(b.dataset.tick); paint(root); }));
+    root.querySelectorAll('[data-snooze]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); snoozeKey(b.dataset.snooze); paint(root); }));
     root.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => { closeSheet(); agDate = b.dataset.day; agMode = 'day'; go('agenda'); }));
     $('#rvOk', root).onclick = () => {
       update((st) => {

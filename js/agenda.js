@@ -175,15 +175,41 @@ export function lateItems(s, filter = '') {
   return out.filter(byOwner(filter)).sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** תיבה מקופלת של מה שבאיחור. נפתחת בלחיצה; ✓ מסמן כבוצע בלי לפתוח. */
+/** שורות "באיחור" עם סגירה בלחיצה: ✓ בוצע, או דחייה (+3 ימים / לשבוע הבא). לחיצה על השורה – פתיחה לעריכה או מחיקה. */
+export function lateRowsHTML(list, names) {
+  return `<div class="ag-list">${list.map((it) => `<div class="ag-lrow"><button class="ag-chk" data-tick="${esc(it.key)}" aria-label="סימון כבוצע"></button>${row(it, names)}${takeable(it) ? `<button class="ag-take" data-take="${esc(it.key)}">עליי</button>` : ''}
+    <div class="ag-snz"><span>באיחור ${-dayDiff(it.date)} ${-dayDiff(it.date) === 1 ? 'יום' : 'ימים'} ·</span><button data-snooze="${esc(it.key)}|3">+3 ימים</button><button data-snooze="${esc(it.key)}|next">לשבוע הבא</button></div></div>`).join('')}</div>`;
+}
+const dayDiff = (iso) => Math.round((new Date(iso + 'T12:00:00') - new Date(todayISO() + 'T12:00:00')) / 86400000);
+
+/** תיבה מקופלת של מה שבאיחור. נפתחת בלחיצה; ✓ מסמן כבוצע, ודחייה בלחיצה – כדי ששום דבר לא יישאר תקוע. */
 export function lateHTML(s, filter, open) {
   const names = s.settings.names;
   const list = lateItems(s, filter);
   if (!list.length) return '';
   return `<details class="ag-late" id="agLate" ${open ? 'open' : ''}>
     <summary><span class="ag-late-t">⏰ משימות באיחור</span><b class="ag-late-n">${list.length}</b><span class="ag-late-h">${open ? 'סגירה' : 'פתיחה'}</span></summary>
-    <div class="ag-list">${list.map((it) => `<div class="ag-lrow"><button class="ag-chk" data-tick="${esc(it.key)}" aria-label="סימון כבוצע"></button>${row(it, names)}${takeable(it) ? `<button class="ag-take" data-take="${esc(it.key)}">עליי</button>` : ''}</div>`).join('')}</div>
+    ${lateRowsHTML(list, names)}
   </details>`;
+}
+
+/** דחיית משימה/צעד שבאיחור. days = מספר ימים מהיום, או 'next' = יום ראשון הבא. מחזיר את מה שצריך לסמן כמעודכן. */
+export function snoozeItem(st, key, days, today = todayISO()) {
+  const to = days === 'next' ? addDays(weekStart(today), 7) : addDays(today, +days);
+  if (key[0] === 't') { const t = (st.tasks || []).find((x) => x.id === key.slice(1)); if (t) t.due = to; return t ? { obj: t, to } : null; }
+  if (key[0] !== 's') return null;
+  const k = key.slice(1); const at = k.lastIndexOf(':');
+  const g = (st.goals || []).find((y) => y.id === k.slice(0, at));
+  const x = g && (g.steps || []).find((y) => y.id === k.slice(at + 1));
+  if (x) x.date = to;
+  return x ? { obj: g, to } : null;
+}
+
+/** כמה משימות פתוחות על כל אחד (כולל צעדים במטרות עם תאריך) – לאיזון בסקירה. */
+export function workload(s) {
+  const out = {};
+  for (const t of s.tasks || []) if (!t.deleted && !t.done) { const o = canon(t.owner || BOTH); out[o] = (out[o] || 0) + 1; }
+  return out;
 }
 
 /** כפתור "פנוי – להוסיף" ליום ריק. */
@@ -504,14 +530,17 @@ export function reviewHTML(s, me, ws) {
   }
   const open = items.filter((x) => takeable(x));
   const warn = gaps(s, me).filter((g) => !g.id.startsWith('un:')).slice(0, 4); // "בלי אחראי" כבר מופיע למעלה
-  const late = lateItems(s).length;
+  const lateList = lateItems(s);
+  const wl = workload(s);
+  const wlTxt = [...names, BOTH].filter((n) => wl[n]).map((n) => `<span class="${ownerCls(n, names)}"><i></i>${esc(n)} <b>${wl[n]}</b></span>`).join('');
   return `<h3>🗓 סקירת השבוע <span class="muted small">${rng(ws, we)}</span></h3>
     <div class="rv-who">${names.map((n) => `<span class="${ownerCls(n, names)}"><i></i>${esc(n)} ${done[n] ? 'עבר/ה ✓' : 'עוד לא'}</span>`).join('')}</div>
     <div class="rv-days">${daysH}</div>
     ${freeEves.length ? `<p class="rv-line">🤝 ערב פנוי לשניכם: <b>${freeEves.join(', ')}</b></p>` : ''}
     ${open.length ? `<div class="section-title">בלי אחראי השבוע</div><div class="ag-list">${open.map((x) => `<div class="ag-trow"><span class="rv-t">${esc(x.title)} <span class="muted small">${ddmm(x.date)}</span></span><button class="ag-take" data-take="${esc(x.key)}">עליי</button></div>`).join('')}</div>` : ''}
     ${warn.length ? `<div class="section-title">שימו לב</div>${warn.map((g) => `<p class="rv-line">${g.icon} ${esc(g.text)}${g.when ? ` <span class="muted small">${esc(g.when)}</span>` : ''}</p>`).join('')}` : ''}
-    ${late ? `<p class="rv-line">⏰ ${late} משימות באיחור מחכות</p>` : ''}
+    ${lateList.length ? `<div class="section-title">באיחור – לסגור או לדחות</div>${lateRowsHTML(lateList, names)}` : ''}
+    ${wlTxt ? `<div class="rv-load"><span class="muted small">משימות פתוחות:</span>${wlTxt}</div>` : ''}
     <button class="btn block" id="rvOk" style="margin-top:14px">${done[me] ? 'עברתי ✓' : 'עברתי על זה ✓'}</button>`;
 }
 
