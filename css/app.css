@@ -956,3 +956,8 @@ details.fold[open] .fold-ch { transform: rotate(-90deg); }
 .hm-goal{display:flex;flex-direction:column;gap:4px;text-align:right;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px;font:inherit;color:var(--ink);font-size:13px;cursor:pointer}
 .hm-goal b{font-size:17px}
 .hm-goal .bar{display:block}
+
+/* ===== כפתור חץ להורדת חלון (v35) ===== */
+.sheet-x{position:sticky;top:2px;z-index:5;display:flex;align-items:center;justify-content:center;width:36px;height:36px;margin:0 auto -36px 0;border-radius:50%;border:0;background:var(--fill,var(--line));color:var(--ink);cursor:pointer;padding:0}
+.sheet-x:active{transform:scale(.94)}
+.sheet #sheetBody>h3:first-child{padding-left:44px}
