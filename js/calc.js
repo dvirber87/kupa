@@ -483,3 +483,124 @@ export function weekPlan(s, p = monthPlan(s)) {
   const spent = spentIn(from, today);
   return { from, to, budget, spent, left: budget - spent, resetsSunday: we <= mEnd };
 }
+/* ---------- בדיקת תקינות: מה כנראה לא מדויק בנתונים, ואיך לתקן ---------- */
+
+/** מחזירה רשימת ממצאים. לכל ממצא: kind, title, detail, ומה התיקון (ids / cat+amount). */
+export function healthCheck(s) {
+  const DAY = 86400000;
+  const all = s.transactions.filter((t) => !t.deleted);
+  const counted = all.filter((t) => !t.excluded);
+  const byId = new Map(all.map((t) => [t.id, t]));
+  const GEN = /^(לאומי )?דביט/;
+  const issues = [];
+  const ag = (a) => Math.abs(a);
+
+  // 1. דביט שנספר פעמיים: "לאומי דביט" בעו"ש + אותה קנייה במקס (אותו סכום, עד 4 ימים)
+  const maxD = counted.filter((t) => t.source === 'max' && t.debit);
+  const claimed = new Set(maxD.filter((m) => m.debitPair && byId.get(m.debitPair)?.excluded).map((m) => m.id));
+  const dbl = [];
+  for (const l of counted.filter((t) => t.source === 'leumi' && GEN.test(t.desc) && t.amount < 0)) {
+    const m = maxD.find((x) => !claimed.has(x.id) && x.amount === l.amount && ag(new Date(x.date) - new Date(l.date)) <= 4 * DAY);
+    if (m) { claimed.add(m.id); dbl.push(l.id); }
+  }
+  if (dbl.length) issues.push({ kind: 'double', ids: dbl, amount: -sum(dbl, (id) => byId.get(id).amount),
+    title: `${dbl.length} קניות בדביט נספרו פעמיים`, detail: 'כל קנייה מופיעה גם במקס (עם שם העסק) וגם בעו"ש כ"לאומי דביט". התיקון: שורת העו"ש לא תיספר.' });
+
+  // 2. תשלומים / הוראות קבע במקס שנרשמו בחודש הקנייה ולא בחודש החיוב
+  const inst = counted.filter((t) => t.source === 'max' && !t.debit && t.amount < 0 && t.chargeDate && !t.buyDate && (new Date(t.chargeDate) - new Date(t.date)) / DAY > 45);
+  if (inst.length) issues.push({ kind: 'install', ids: inst.map((t) => t.id), amount: -sum(inst, (t) => t.amount),
+    title: `${inst.length} תשלומים רשומים בחודש הלא נכון`, detail: 'תשלומים והוראות קבע נספרים בחודש הקנייה במקום בחודש שבו הם יורדים. התיקון: כל תשלום עובר לחודש החיוב.' });
+
+  // 3. "תנועת היום" בעו"ש שלא הפכה לסופית, למרות שיש כבר תנועות מאוחרות יותר – כנראה בוטלה
+  const lastL = counted.filter((t) => t.source === 'leumi' && !t.pending).map((t) => t.date).sort().pop() || '';
+  const gone = counted.filter((t) => t.source === 'leumi' && t.pending && lastL && (new Date(lastL) - new Date(t.date)) / DAY >= 3 &&
+    !counted.some((r) => r.source === 'leumi' && !r.pending && r.amount === t.amount && r.desc.split(' · ')[0] === t.desc.split(' · ')[0] && (new Date(r.date) - new Date(t.date)) / DAY >= 0 && (new Date(r.date) - new Date(t.date)) / DAY <= 5));
+  if (gone.length) issues.push({ kind: 'pending', ids: gone.map((t) => t.id), amount: -sum(gone, (t) => t.amount),
+    title: gone.length === 1 ? 'תנועה זמנית אחת שלא ירדה בפועל' : `${gone.length} תנועות זמניות שלא ירדו בפועל`, detail: `הופיעו ב"תנועות היום" בבנק, אבל בקבצים מאוחרים יותר אין להן גרסה סופית – כנראה הרשאה שבוטלה. התיקון: לא לספור אותן (אפשר להחזיר).` });
+
+  // 4. קבועה שהסכום שלה השתנה: בשני החודשים המלאים האחרונים שניהם רחוקים מהתקציב באותו כיוון
+  const m1 = addMonths(thisMonth(), -1), m2 = addMonths(thisMonth(), -2);
+  const s1 = monthSummary(s, m1), s2 = monthSummary(s, m2);
+  for (const c of s.categories.filter((x) => !x.deleted && ['fixed', 'dimona'].includes(x.group) && x.budget > 0 && (!x.until || x.until >= thisMonth()))) {
+    const a1 = s1.byCat[c.id] || 0, a2 = s2.byCat[c.id] || 0;
+    const off = (a) => ag(a - c.budget) > Math.max(3000, c.budget * 0.15);
+    const same = Math.sign(a1 - c.budget) === Math.sign(a2 - c.budget);
+    const stable = ag(a1 - a2) <= Math.max(3000, Math.max(a1, a2) * 0.15);
+    if (off(a1) && off(a2) && same && stable && a1 > 0 && a2 > 0) {
+      const avg = Math.round((a1 + a2) / 2 / 100) * 100;
+      issues.push({ kind: 'drift', cat: c.id, amount: avg, title: `${c.icon || ''} ${c.name}: בתקציב ${nis(c.budget)}, בפועל כ-${nis(avg)}`,
+        detail: `ב-${monthName(m2)} ${nis(a2)}, ב-${monthName(m1)} ${nis(a1)}. התיקון: לעדכן את התקציב ל-${nis(avg)}.` });
+    }
+  }
+
+  // 5. הוצאות בלי קטגוריה ב-60 הימים האחרונים (אין תיקון אוטומטי – צריך לבחור)
+  const since = new Date(Date.now() - 60 * DAY).toISOString().slice(0, 10);
+  const goneIds = new Set(gone.map((t) => t.id));
+  const unc = counted.filter((t) => t.cat === 'uncat' && t.amount < 0 && t.date >= since && !goneIds.has(t.id));
+  if (unc.length) issues.push({ kind: 'uncat', ids: unc.map((t) => t.id), amount: -sum(unc, (t) => t.amount),
+    title: `${unc.length} הוצאות בלי קטגוריה`, detail: 'הן לא נספרות באף שכבה בתקציב עד שמסווגים אותן.' });
+  return issues;
+}
+
+/* ---------- חיובים צפויים: מה יורד מהעו"ש בימים הקרובים, ואיפה הנקודה הנמוכה ---------- */
+
+/** לפי מה שחוזר בעו"ש כל חודש (יום קבוע בחודש), חיובי מקס שכבר ידועים, והוצאה יומיומית לפי הממוצע. */
+export function upcoming(s, days = 14) {
+  const DAY = 86400000;
+  const iso = (t) => new Date(t).toISOString().slice(0, 10);
+  const today = todayISO();
+  const end = iso(new Date(today).getTime() + days * DAY);
+  const chk = s.accounts.checking;
+  const start = chk.asOf && chk.asOf < today ? iso(new Date(chk.asOf).getTime() + DAY) : today;
+  const cm = cats(s);
+  const live = liveTx(s);
+  const from = addMonths(thisMonth(), -3) + '-01';
+  const groups = ['fixed', 'dimona', 'income', 'saving'];
+  const byCat = {};
+  for (const t of live) {
+    if (t.source !== 'leumi' || t.pending || t.date < from) continue;
+    if (groups.includes(cm[t.cat]?.group)) (byCat[t.cat] ||= []).push(t);
+  }
+  const events = [];
+  for (const [cid, list] of Object.entries(byCat)) {
+    const c = cm[cid];
+    if (['fixed', 'dimona'].includes(c.group) && !(c.budget > 0)) continue; // מושהה (למשל פרס)
+    const perMonth = {};
+    for (const t of list) { const k = t.date.slice(0, 7); if (!perMonth[k] || ag2(t.amount) > ag2(perMonth[k].amount)) perMonth[k] = t; }
+    const occ = Object.values(perMonth).sort((a, b) => (a.date < b.date ? -1 : 1));
+    if (occ.length < 2) continue;
+    // רק מה שחוזר באותו סכום בערך (עד 25% הבדל בין שתי הפעמים האחרונות) – מענקים חד-פעמיים לא נחשבים
+    const [pa, pb] = occ.slice(-2).map((t) => ag2(t.amount));
+    if (ag2(pa - pb) > Math.max(pa, pb) * 0.25) continue;
+    const dms = occ.map((t) => Number(t.date.slice(8))).sort((a, b) => a - b);
+    const dom = dms[Math.floor(dms.length / 2)];
+    const amount = occ[occ.length - 1].amount;
+    for (const ym of [thisMonth(), addMonths(thisMonth(), 1)]) {
+      const date = ym + '-' + String(Math.min(dom, daysInMonth(ym))).padStart(2, '0');
+      if (date < start || date > end) continue;
+      if (live.some((t) => t.cat === cid && t.source === 'leumi' && monthKey(t.date) === ym)) continue; // כבר ירד החודש
+      events.push({ date, name: c.name, icon: c.icon || '•', amount, kind: c.group });
+    }
+  }
+  const bills = {};
+  for (const t of live) if (t.source === 'max' && !t.debit && t.chargeDate && t.chargeDate >= start && t.chargeDate <= end) bills[t.chargeDate] = (bills[t.chargeDate] || 0) + t.amount;
+  for (const [d, a] of Object.entries(bills)) events.push({ date: d, name: 'חיוב מקס (מה שכבר ידוע)', icon: '💳', amount: a, kind: 'card' });
+  events.sort((a, b) => (a.date < b.date ? -1 : 1));
+  const p = monthPlan(s);
+  // הוצאה יומיומית (סופר, דלק, פארם, בילויים): מה שנשאר מהממוצע החודש מחולק לימים שנשארו; בחודש הבא – הממוצע המלא
+  const monthEnd = p.ym + '-' + String(p.dim).padStart(2, '0');
+  const restDays = Math.max(1, Math.round((new Date(monthEnd) - new Date(start)) / DAY) + 1);
+  const dailyNow = Math.round((Math.max(0, p.essentials - p.essSpent) + Math.max(0, (p.discAvg || 0) - p.discSpent)) / restDays);
+  const dailyNext = Math.round((p.essentials + (p.discAvg || 0)) / 30);
+  const daily = dailyNow;
+  let bal = chk.balance, low = { amount: bal, date: chk.asOf };
+  for (let t = new Date(start).getTime(); iso(t) <= end; t += DAY) {
+    const d = iso(t);
+    bal -= d <= monthEnd ? dailyNow : dailyNext;
+    for (const e of events.filter((x) => x.date === d)) bal += e.amount;
+    if (bal < low.amount) low = { amount: bal, date: d };
+  }
+  const nDays = Math.round((new Date(end) - new Date(start)) / DAY) + 1;
+  return { start, end, asOf: chk.asOf, balance: chk.balance, events, daily, nDays, endBal: bal, low };
+}
+const ag2 = (a) => Math.abs(a);

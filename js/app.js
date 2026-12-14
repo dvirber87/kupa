@@ -390,7 +390,7 @@ function moneyView(s) {
       <button class="btn ghost" data-act="alltx">כל התנועות</button>
     </div>
 
-    ${moneyMonth === thisMonth() ? planCard(s) : ''}
+    ${moneyMonth === thisMonth() ? healthRow(s) + planCard(s) + upcomingCard(s) : ''}
 
     ${fold('ess', '🛒 הכרחיות – לפי ממוצע', essL, `${nis(sum(essL, (e) => e.budget - e.left))} מתוך ${nis(sum(essL, (e) => e.budget))}`, pctOf(essL),
       (essL.map(envRow).join('') || '<div class="muted small">אין נושאים מסומנים כהכרחיים</div>') + '<button class="link small" data-act="budget" style="margin-top:6px">עריכת התקציב ›</button>')}
@@ -405,7 +405,7 @@ function moneyView(s) {
   view.querySelectorAll('details.fold').forEach((d) => (d.ontoggle = () => { openFolds[d.dataset.fold] = d.open; }));
   view.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { moneyMonth = b.dataset.m; render(); }));
   view.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => openTxList({ cat: b.dataset.cat, month: moneyMonth })));
-  view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => ({ import: openImport, alltx: () => openTxList({}), budget: openBudget })[b.dataset.act]()));
+  view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => ({ import: openImport, alltx: () => openTxList({}), budget: openBudget, levers: openLevers, health: openHealth })[b.dataset.act]()));
 }
 
 function envRow(e) {
@@ -428,8 +428,116 @@ function planCard(s) {
       ${ln('= נשאר לבילויים ופינוקים', money(p.free), `pl-free ${p.free < 0 ? 'bad-t' : ''}`)}
       <div class="pl-day">${p.free > 0 ? `${p.left > 0 ? `נשאר ${nis(p.left)} · אפשר <b>${nis(p.perDay)}</b> ליום (${p.daysLeft} ימים)` : 'הפנוי של החודש נגמר'}` : `חסרים ${nis(-p.free)} – יוצאים מהחיסכון לחירום`}</div>
       ${p.essOver ? `<div class="src">ההכרחיות עברו את הממוצע ב-${nis(p.essOver)}, וזה ירד מהפנוי.</div>` : ''}
-      <div class="src">${p.free > 0 && p.left > 0 ? `כל שקל שלא יוצא על משתנות נשאר כחיסכון נוסף בסוף החודש.` : ''}</div>
+      <div class="src">${p.free > 0 && p.left > 0 ? `כל שקל שלא יוצא על בילויים נשאר כחיסכון נוסף בסוף החודש.` : ''}</div>
+      <button class="btn ghost block lev-open" data-act="levers">${p.free < (p.discAvg || 0) ? '🎚 איך סוגרים את הפער' : '🎚 מה קורה אם משנים משהו'} ›</button>
     </section>`;
+}
+
+/** בדיקת תקינות הנתונים – שורה אחת במסך כסף, ונפתחת לרשימה עם תיקון בנגיעה. */
+function healthRow(s) {
+  const list = calc.healthCheck(s);
+  if (!list.length) return `<div class="hc-ok">✓ הנתונים נבדקו – לא נמצאו כפילויות או תנועות בחודש הלא נכון</div>`;
+  return `<button class="card hc-row" data-act="health"><span>🩺 ${list.length === 1 ? 'דבר אחד' : list.length + ' דברים'} בנתונים כנראה לא מדויקים</span><small>בדיקה ותיקון ›</small></button>`;
+}
+
+function openHealth() {
+  const draw = () => {
+    const s = getState();
+    const list = calc.healthCheck(s);
+    if (!list.length) { closeSheet(); return toast('הנתונים תקינים ✓'); }
+    openSheet(`<h3>בדיקת הנתונים</h3>
+      <p class="src" style="margin-top:-4px">האפליקציה בודקת אחרי כל ייבוא אם משהו נספר פעמיים, נרשם בחודש הלא נכון או השתנה. שום דבר לא משתנה בלי נגיעה שלכם, ואפשר להחזיר כל תיקון מתוך התנועה.</p>
+      ${list.map((i, k) => `<div class="hc-item">
+        <div class="hc-t">${esc(i.title)}</div>
+        <div class="hc-d">${esc(i.detail)}</div>
+        ${i.ids && i.kind !== 'drift' ? `<div class="hc-x">${i.ids.slice(0, 4).map((id) => { const t = s.transactions.find((x) => x.id === id); return t ? `<button class="hc-tx" data-tx="${id}">${esc(t.desc)} · ${fmtDate(t.date)} · ${nis(-t.amount)} ›</button>` : ''; }).join('')}${i.ids.length > 4 ? `<small>ועוד ${i.ids.length - 4}</small>` : ''}</div>` : ''}
+        <button class="btn ${i.kind === 'uncat' ? 'ghost' : ''} hc-fix" data-fix="${k}">${{ double: 'לא לספור את הכפילויות', install: 'להעביר לחודש החיוב', pending: 'לא לספור', drift: 'לעדכן את התקציב', uncat: 'לסווג עכשיו' }[i.kind]}</button>
+      </div>`).join('')}`, (root) => {
+      root.querySelectorAll('.hc-tx').forEach((b) => (b.onclick = () => openTx(b.dataset.tx)));
+      root.querySelectorAll('[data-fix]').forEach((b) => (b.onclick = () => {
+        const i = list[Number(b.dataset.fix)];
+        if (i.kind === 'uncat') return openUncat();
+        const why = { double: 'דביט – הקנייה כבר נספרה במקס', pending: 'תנועה זמנית שלא ירדה בפועל (כנראה הרשאה שבוטלה)' }[i.kind];
+        update((st) => {
+          if (i.kind === 'drift') { const c = st.categories.find((x) => x.id === i.cat); c.budget = i.amount; touch(c); return; }
+          for (const id of i.ids) {
+            const t = st.transactions.find((x) => x.id === id);
+            if (!t) continue;
+            if (i.kind === 'install') { t.buyDate = t.date; t.date = t.chargeDate; } else { t.excluded = true; t.excludedWhy = why; }
+            touch(t);
+          }
+        });
+        toast('תוקן');
+        draw();
+      }));
+    });
+  };
+  draw();
+}
+
+/** חיובים צפויים: מה יורד מהעו"ש ב-14 הימים הקרובים, ואיפה היתרה הכי נמוכה. */
+function upcomingCard(s) {
+  const u = calc.upcoming(s, 14);
+  const lowCls = u.low.amount < 0 ? 'bad-t' : u.low.amount < 100000 ? 'warn-t' : 'ok-t';
+  const ev = u.events.map((e) => `<div class="up-r"><span class="up-d">${fmtDate(e.date).slice(0, 5)}</span><span class="up-n">${e.icon} ${esc(e.name)}</span><b class="${e.amount > 0 ? 'ok-t' : ''}">${money(e.amount, { plus: true })}</b></div>`).join('');
+  return `<div class="section-title">צפוי לרדת ב-14 הימים הקרובים</div>
+    <section class="card upc">
+      ${ev || '<div class="muted small">אין חיובים קבועים צפויים בתקופה הזאת.</div>'}
+      <div class="up-r up-daily"><span class="up-d">כל יום</span><span class="up-n">🛒 סופר, דלק, פארם ובילויים (לפי הממוצע)</span><b>${money(-u.daily)}</b></div>
+      <div class="up-low"><span>העו"ש בנקודה הכי נמוכה</span><b class="${lowCls}">${money(u.low.amount)}</b><small>${u.low.date ? `בערך ב-${fmtDate(u.low.date)}` : ''}</small></div>
+      <div class="src">לפי יתרה של ${money(u.balance)} מ-${fmtDate(u.asOf)}, החיובים שחוזרים כל חודש בעו"ש וחיובי מקס שכבר ידועים. זו הערכה – לא כולל הוצאות חריגות.</div>
+    </section>`;
+}
+
+/** "איך סוגרים את הפער": מתגים על מה שאפשר לשנות, והתוצאה מתעדכנת מיד. לא משנה כלום עד "לשמור". */
+function openLevers() {
+  const s = getState();
+  const sc = s.scenario || {};
+  const p = calc.monthPlan(s);
+  const ym = thisMonth();
+  const goalNeed = sum(goals.openMoney(s), (g) => goals.monthlyNeed(g, ym));
+  const round50 = (v) => Math.round(v / 5000) * 5000;
+  const L = [
+    { key: 'excellence', name: 'הפקדה לתיק ההשקעות', why: 'כסף שעובר כל חודש לתיק. אפשר להקטין זמנית ולחזור אחרי שהמטרות מכוסות.', max: sc.excellence || 0, val: sc.excellence || 0, sc: true },
+    { key: 'nonRecurring', name: 'קרן לא שוטפת', why: 'סכום שנשמר כל חודש בצד להוצאות שלא חוזרות כל חודש (חגים, תיקונים, מתנות).', max: sc.nonRecurring || 0, val: sc.nonRecurring || 0, sc: true },
+    { key: 'disc', name: 'תקרה לבילויים ופינוקים', why: `בממוצע אתם מוציאים ${nis(p.discAvg || 0)} בחודש על בגדים, מתנות, אוכל בחוץ ופנאי. כמה אתם רוצים להגביל?`, max: round50(Math.max(p.discAvg || 0, 50000)), val: round50(p.discAvg || 0) },
+  ].filter((l) => l.max > 0);
+  const val = Object.fromEntries(L.map((l) => [l.key, l.val]));
+  const base = p.free + (sc.excellence || 0) + (sc.nonRecurring || 0); // מה שנשאר אחרי קבועות (בלי הקרן) והכרחיות, לפני חיסכון
+  const paint = (root) => {
+    const free = base - (val.excellence || 0) - (val.nonRecurring || 0);
+    const after = free - (val.disc || 0); // מה שנשאר אחרי הבילויים – יכול ללכת למטרות
+    const goalCov = goalNeed ? Math.max(0, after) / goalNeed : 1;
+    for (const l of L) $(`[data-v="${l.key}"]`, root).textContent = nis(val[l.key]);
+    $('#levRes', root).innerHTML = `
+      <div class="lev-line"><span>נשאר אחרי החשבונות, הסופר והחיסכון</span><b class="${free < 0 ? 'bad-t' : ''}">${money(free)}</b></div>
+      <div class="lev-line"><span>− בילויים ופינוקים (התקרה שבחרתם)</span><b>${money(-(val.disc || 0))}</b></div>
+      <div class="lev-line lev-tot"><span>${after >= 0 ? 'נשאר בכל חודש – אפשר להעביר למטרות' : 'חסר בכל חודש – יוצא מהחיסכון לחירום'}</span><b class="${after < 0 ? 'bad-t' : 'ok-t'}">${money(after)}</b></div>
+      ${goalNeed ? `<div class="lev-goal"><span>כדי להגיע למטרות בזמן צריך ${nis(goalNeed)} בחודש</span><span class="bar ${goalCov >= 1 ? 'ok' : goalCov >= 0.5 ? 'warn' : 'bad'}"><span style="width:${clamp(goalCov * 100, 0, 100)}%"></span></span><small>${goalCov >= 1 ? 'מכוסה ✓' : `מכוסה ${Math.round(goalCov * 100)}% · חסרים ${nis(goalNeed - Math.max(0, after))} בחודש – אפשר לדחות תאריך יעד או להקטין סכום`}</small></div>` : ''}`;
+    const changed = L.some((l) => l.sc && val[l.key] !== l.val);
+    $('#levSave', root).hidden = !changed;
+  };
+  openSheet(`<h3>איך סוגרים את הפער</h3>
+    <p class="src" style="margin-top:-4px">מזיזים את הפסים ורואים מיד מה קורה לחודש. שום דבר לא נשמר עד שלוחצים "לשמור".</p>
+    ${L.map((l) => `<div class="lev">
+      <div class="lev-h"><b>${esc(l.name)}</b><span data-v="${l.key}"></span></div>
+      <input type="range" min="0" max="${l.max}" step="any" value="${l.val}" data-l="${l.key}" data-max="${l.max}" aria-label="${esc(l.name)}">
+      <div class="lev-w">${esc(l.why)}${l.sc && l.val ? ` עכשיו: ${nis(l.val)}.` : ''}</div></div>`).join('')}
+    <div class="card lev-res" id="levRes"></div>
+    <button class="btn block" id="levSave" hidden>לשמור את השינוי בהפקדות</button>
+    <p class="src">השמירה משנה רק את התוכנית (הפקדה לתיק וקרן לא שוטפת), לא מעבירה כסף. התקרה לבילויים היא כלי לחשוב – היא לא נשמרת.</p>`, (root) => {
+    root.querySelectorAll('[data-l]').forEach((r) => (r.oninput = () => {
+      // קפיצות של ₪50; בקצה – הסכום המדויק של היום (כדי שאפשר יהיה לחזור בדיוק למה שהיה)
+      const mx = Number(r.dataset.max), v = Number(r.value);
+      val[r.dataset.l] = v >= mx - 2500 ? mx : Math.round(v / 5000) * 5000;
+      paint(root);
+    }));
+    $('#levSave', root).onclick = () => {
+      update((st) => { for (const l of L.filter((x) => x.sc)) st.scenario[l.key] = val[l.key]; touch(st.scenario); });
+      closeSheet(); toast('התוכנית עודכנה');
+    };
+    paint(root);
+  });
 }
 
 function txRow(t, cm) {
@@ -641,7 +749,10 @@ function showImportReport(root, p) {
     });
     closeSheet();
     toast(`נשמרו ${p.fresh.length} תנועות`);
-    if (p.uncat.length) setTimeout(openUncat, 400);
+    // בדיקת תקינות אחרי כל ייבוא: אם נמצא משהו מעבר לסיווג – פותחים את הבדיקה; אחרת ממשיכים לסיווג
+    const issues = calc.healthCheck(getState()).filter((i) => i.kind !== 'uncat');
+    if (issues.length) setTimeout(openHealth, 400);
+    else if (p.uncat.length) setTimeout(openUncat, 400);
   };
 }
 
