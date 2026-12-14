@@ -926,3 +926,11 @@ details.fold[open] .fold-ch { transform: rotate(-90deg); }
 .lev-goal { margin-top: 10px; font-size: 13px; }
 .lev-goal .bar { display: block; margin: 6px 0 4px; }
 .lev-goal small { color: var(--ink3); }
+/* באיחור: דחייה בלחיצה, ואיזון עומס בסקירה */
+.ag-lrow { flex-wrap: wrap; }
+.ag-snz { flex-basis: 100%; display: flex; align-items: center; gap: 6px; padding: 2px 34px 4px 0; font-size: 12px; color: var(--ink3); }
+.ag-snz button { border: 0; border-radius: 999px; padding: 4px 10px; background: var(--fill); color: var(--gold-t); font: inherit; font-size: 12px; cursor: pointer; }
+.rv-load { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; font-size: 13.5px; }
+.rv-load > span:not(.muted) { display: inline-flex; align-items: center; gap: 5px; }
+.rv-load i { width: 8px; height: 8px; border-radius: 50%; background: var(--pc); }
+
