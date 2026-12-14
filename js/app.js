@@ -89,93 +89,82 @@ function home(s) {
     $('#joinText').oninput = (e) => { if (/#(join|j)=/.test(e.target.value)) joinFrom(e.target.value); };
     return;
   }
-  // מסך הבית – 3 דברים בלבד: כמה פנוי (והיום), מה בלוז היום, והמטרות לפי סדר החשיבות.
-  // רשימת הקניות: כפתור קבוע ליד הברכה. עו"ש וייבוא: שורה קטנה בתחתית.
-  const streak = calc.streakDays(s);
-  const chk = s.accounts.checking;
+  // מסך הבית בסגנון אפליקציית בנק: יתרה גדולה למעלה, 4 פעולות מהירות, החודש בכרטיס אחד, הלוז והמטרות.
+  // כל כרטיס נפתח בנגיעה – בלי קישורים שחוזרים על אותה פעולה. הפירוט המלא נמצא במסך "כסף".
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'בוקר טוב' : hour < 18 ? 'צהריים טובים' : 'ערב טוב';
-  const lastImp = (s.imports || []).filter((i) => !i.deleted).map((i) => i.date).sort().pop();
-  const impAgo = lastImp ? -daysUntil(lastImp) : null;
-  const impTxt = impAgo == null ? 'עוד לא יובא' : impAgo === 0 ? 'עודכן היום' : impAgo === 1 ? 'עודכן אתמול' : `עודכן לפני ${impAgo} ימים`;
 
   view.innerHTML = `
     <div class="hello"><div>${hello}${config.me ? `, ${esc(config.me)}` : ''}</div>${shopPill(s)}</div>
-
-    ${todayCard(s, streak)}
-
-    <button class="card bal-row" data-act="balances"><span>בעו"ש עכשיו</span><b class="${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</b><small>נכון ל-${fmtDate(chk.asOf)} ›</small></button>
-
+    ${heroCard(s)}
+    ${quickActs(s)}
+    ${monthCard(s)}
     ${agendaBrief(s)}
-
-    ${goalsCard(s)}
-
-    <button class="card imp-row ${impAgo != null && impAgo > 7 ? 'hf-warn' : ''}" data-act="import"><span>⇪ ייבוא תנועות – לאומי + מקס</span><small>${impTxt} ›</small></button>
+    ${goalChips(s)}
   `;
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); act(b.dataset.act); }));
   view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
-  view.querySelectorAll('.today [data-tx]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openTx(b.dataset.tx); }));
   $('#agBrief').onclick = () => { agMode = 'day'; agDate = todayISO(); go('agenda'); };
   refreshGoogle();
 }
 
-/** המטרות לפי סדר החשיבות, עם פס התקדמות ומה הצעד הבא. */
-function goalsCard(s) {
+/** למעלה: היתרה בעו"ש, ומתחתיה הערכה לנקודה הכי נמוכה בשבועיים הקרובים (calc.upcoming – כולל ממוצע הוצאות יומי). */
+function heroCard(s) {
+  const chk = s.accounts.checking;
+  const u = calc.upcoming(s, 14);
+  const lowCls = u.low.amount < 0 ? 'bad-t' : u.low.amount < 100000 ? 'warn-t' : '';
+  return `<button class="card hm-hero" data-act="balances">
+    <span class="hm-k">בעו"ש · נכון ל-${fmtDate(chk.asOf).slice(0, 5)}</span>
+    <b class="hm-bal ${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</b>
+    ${u.low.date ? `<span class="hm-low"><span>הכי נמוך בשבועיים הקרובים (בערך)</span><b class="${lowCls}">${money(u.low.amount)} · ${fmtDate(u.low.date).slice(0, 5)}</b></span>` : ''}
+  </button>`;
+}
+
+/** 4 פעולות מהירות בעיגולים. "לסווג" סופר רק את החודש הנוכחי (כמו בבדיקת הנתונים); כשאין – "תנועות". */
+function quickActs(s) {
+  const ym = thisMonth();
+  const unc = s.transactions.filter((t) => !t.deleted && !t.excluded && t.cat === 'uncat' && t.amount < 0 && monthKey(t.date) === ym).length;
+  const lastImp = (s.imports || []).filter((i) => !i.deleted).map((i) => i.date).sort().pop();
+  const impAgo = lastImp ? -daysUntil(lastImp) : null;
+  const impSub = impAgo == null ? 'עוד לא' : impAgo === 0 ? 'היום' : impAgo === 1 ? 'אתמול' : `לפני ${impAgo} ימים`;
+  const b = (act, ic, label, sub = '', cls = '') => `<button class="hm-qa ${cls}" data-act="${act}"><span class="hm-qi">${ic}</span><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
+  return `<div class="hm-qas">
+    ${b('import', '⇪', 'ייבוא', impSub, impAgo == null || impAgo > 7 ? 'warn' : '')}
+    ${unc ? b('uncat', '🏷', 'לסווג', unc === 1 ? 'תנועה אחת' : `${unc} תנועות`, 'warn') : b('tx', '☰', 'תנועות')}
+    ${goals.openMoney(s).length ? b('deposit', '🐷', 'הפקדה', 'למטרות') : b('goals', '🎯', 'מטרות')}
+    ${b('advisor', '💬', 'יועץ')}
+  </div>`;
+}
+
+/** החודש בכרטיס אחד: כמה יצא מתוך מה שנכנס, ושורה אחת לבילויים ופינוקים (מ-monthPlan, אותו מספר כמו במסך "כסף"). */
+function monthCard(s) {
+  const ms = calc.monthSummary(s, thisMonth());
+  const p = calc.monthPlan(s);
+  const pct = ms.income > 0 ? ms.expense / ms.income : 0;
+  const cls = pct > 1 ? 'bad' : pct > 0.85 ? 'warn' : 'ok';
+  const fun = p.status === 'short' ? `<b class="bad-t">חסרים ${nis(-p.free)}</b>`
+    : p.left > 0 ? `<b>נשארו ${nis(p.left)}</b>`
+    : `<b class="bad-t">עברתם ב-${nis(-p.left)}</b>`;
+  return `<button class="card hm-month" data-act="money">
+    <span class="hm-mh"><span>${monthName(thisMonth())}</span><span class="muted">›</span></span>
+    <span class="hm-mr"><span>יצא <b>${nis(ms.expense)}</b></span><span class="muted">מתוך ${nis(ms.income)} שנכנס</span></span>
+    <span class="bar ${cls}"><span style="width:${clamp(pct * 100, 0, 100)}%"></span></span>
+    <span class="hm-mr"><span class="muted">בילויים ופינוקים</span>${fun}</span>
+  </button>`;
+}
+
+/** המטרות: שלוש החשובות, שם ואחוז. נגיעה פותחת את המטרה. */
+function goalChips(s) {
   const list = goals.live(s);
   if (!list.length) return '';
-  const colors = ['var(--ok)', 'var(--gold)', '#8e7cc3'];
-  // שלוש החשובות, בעיגולי התקדמות; השם מקוצר ("רכב לפני הלידה" → "רכב")
   const short = (n) => n.replace(/ לפני הלידה| ללידה| בחו"ל/g, '').replace(/^הכנה$/, 'לידה');
-  const ym = thisMonth();
-  const inThis = sum(list, (g) => goals.inMonth(g, ym));
-  const need = sum(goals.openMoney(s), (g) => Math.max(0, goals.monthlyNeed(g, ym) - goals.inMonth(g, ym)));
-  return `<div class="sec-h"><span>המטרות שלנו</span><button class="link" data-act="goals">הכול ›</button></div>
-    <section class="goal-rings">
-    ${list.slice(0, 3).map((g, i) => {
-      const pct = Math.round(goals.progress(g) * 100);
-      const st = goals.steps(g);
-      const isMoney = !goals.isLife(g) && g.target > 0;
-      const got = goals.inMonth(g, ym);
-      const sub = isMoney ? (got ? `+${nis(got)} החודש` : `${nis(g.saved || 0)} מתוך ${nis(g.target)}`) : st.length ? `${st.filter((x) => x.done).length} מתוך ${st.length} צעדים` : 'בלי צעדים עדיין';
-      return `<button class="gr" data-goal="${g.id}">
-        <span class="gr-ring" style="--p:${pct};--c:${colors[i]}"><b>${pct ? pct + '%' : (g.icon || '🎯')}</b></span>
-        <span class="gr-n">${esc(short(g.name))}</span><small class="${got ? 'ok-t' : ''}">${esc(sub)}</small></button>`;
-    }).join('')}
-    </section>
-    ${goals.openMoney(s).length ? `<button class="card dep-row" data-act="deposit"><span>${inThis ? `החודש נכנסו למטרות <b class="ok-t">${nis(inThis)}</b>` : 'עוד לא הופקד למטרות החודש'}</span><small>${need > 0 ? `כדי לעמוד בזמנים חסר ${nis(need)} · ` : ''}הפקדה ›</small></button>` : ''}`;
-}
-
-/** כרטיס הכסף במסך הבית – מינימלי: רק התשובה (כמה גמיש, כמה להיום, ובאיזה קצב).
- *  החשבון המלא (הכנסות − קבועות − הכרחיות − חיסכון) נמצא פעם אחת בלבד: במסך "כסף" (planCard). */
-function todayCard(s, streak) {
-  const p = calc.monthPlan(s);
-  const tone = p.status === 'good' ? 'ok' : p.status === 'close' ? 'mid' : 'low';
-  const lastDay = p.daysLeft <= 1;
-  const st = { good: 'בקצב טוב', close: 'קצת מהר מהתכנון', fast: 'מהר מהתכנון – כדאי להאט', over: 'הכסף לבילויים נגמר החודש', short: 'כדאי לחכות עם הוצאות שאינן הכרחיות' }[p.status];
-  // השבוע: יחידה שזוג באמת מנהל – כמה נשאר לגמיש עד יום ראשון
-  const w = calc.weekPlan(s, p);
-  const week = w.budget > 0
-    ? `<div class="today-day"><span class="td-pill">לשבוע הזה נשארו <b class="${w.left < 0 ? 'bad-t' : ''}">${w.left < 0 ? '−' : ''}${nis(Math.abs(w.left))}</b> מתוך ${nis(w.budget)}</span></div>`
-    : `<div class="today-day"><span class="td-pill">השבוע הוצאתם <b>${nis(Math.max(0, w.spent))}</b> על בילויים ופינוקים</span></div>`;
-  const head = p.status === 'short' ? `<div class="today-v">₪0</div><div class="today-sub bad-t">חסרים ${nis(-p.free)} כדי לכסות את החשבונות, הסופר והחיסכון</div>${week}`
-    : p.left > 0 ? `<div class="today-v">${money(p.left)}</div>${lastDay ? '<div class="today-day"><span class="td-pill">היום האחרון בחודש</span></div>' : week}`
-    : `<div class="today-v">₪0</div><div class="today-sub bad-t">הוצאתם ${nis(-p.left)} יותר ממה שהיה פנוי</div>${week}`;
-  return `<section class="card today today-min tone-${tone}" data-act="money" role="button">
-      <div class="today-k">נשאר לבילויים ופינוקים החודש</div>
-      <div class="tc-what">בגדים, מתנות, אוכל בחוץ ופנאי – אחרי שכל השאר מכוסה</div>
-      ${head}
-      ${['short', 'over'].includes(p.status) ? '' : `<div class="pace-st"><i class="${tone}"></i><span><b>${esc(st)}</b>${streak >= 2 && p.status === 'good' ? ` · ${streak} ימים ברצף` : ''}</span></div>`}
-      ${p.uncat > 0 ? uncatRows(s) : ''}
-    </section>`;
-}
-
-/** הוצאות החודש שמחכות לסיווג – כל אחת בשורה, עם מה שידוע עליה. לחיצה פותחת אותה לסיווג. */
-function uncatRows(s) {
-  const ym = thisMonth();
-  const list = s.transactions.filter((t) => !t.deleted && !t.excluded && t.cat === 'uncat' && t.amount < 0 && monthKey(t.date) === ym).sort((a, b) => a.amount - b.amount);
-  if (!list.length) return '';
-  return `${list.slice(0, 3).map((t) => `<button class="tc-wait" data-tx="${t.id}"><span>⏳ לסווג: <b>${esc(t.desc)}</b> · ${fmtDate(t.date)}${t.pending ? ' · זמנית' : ''}</span><span class="tc-wait-a">${nis(-t.amount)} ›</span></button>`).join('')}
-    ${list.length > 3 ? `<div class="src">ועוד ${list.length - 3}…</div>` : ''}`;
+  return `<div class="hm-sec">מטרות</div><div class="hm-goals">${list.slice(0, 3).map((g) => {
+    const isMoney = !goals.isLife(g) && g.target > 0;
+    const st = goals.steps(g);
+    const pct = Math.round(goals.progress(g) * 100);
+    const v = isMoney || st.length ? `${pct}%` : '—';
+    return `<button class="hm-goal" data-goal="${g.id}"><span>${g.icon || '🎯'} ${esc(short(g.name))}</span><b>${v}</b><span class="bar ok"><span style="width:${clamp(pct, 0, 100)}%"></span></span></button>`;
+  }).join('')}</div>`;
 }
 
 /** מה ידוע על תנועה לא מסווגת: האם בוטלה, מאיזה קובץ יגיע הפירוט (ובאילו תאריכים בדיוק), ומה סיווגתם בעבר לדומות. */
