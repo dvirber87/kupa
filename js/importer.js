@@ -159,6 +159,8 @@ export async function prepareImport(state, files) {
           if (last4) { cardLabels[last4] ||= 'כרטיס ' + (Object.keys(cardLabels).length + 1); card = cardLabels[last4]; }
         }
         const chargeDate = map.chargeDate !== undefined ? parseDate(r[map.chargeDate]) : '';
+        // תשלומים והוראות קבע במקס: כל תשלום נספר בחודש שבו הוא יורד, לא בחודש הקנייה
+        const isInst = /תשלומים|הוראת קבע/.test(type) && chargeDate && (new Date(chargeDate) - new Date(date)) / 86400000 > 45;
         const balance = map.balance !== undefined ? parseAmount(r[map.balance]) : null;
         const ref = map.ref !== undefined ? String(r[map.ref] || '') : '';
         const base = [src, date, amount, rawDesc, ref, card, chargeDate].join('|');
@@ -166,7 +168,7 @@ export async function prepareImport(state, files) {
         const id = 't' + hash(base + '#' + seen[base]);
         const maxCat = map.category !== undefined ? String(r[map.category] || '') : '';
         rows.push({
-          id, date, chargeDate, amount, desc, source: src, card, balance,
+          id, date: isInst ? chargeDate : date, ...(isInst ? { buyDate: date } : {}), chargeDate, amount, desc, source: src, card, balance,
           debit: src === 'max' && (debitSheet || /דביט|מיידי/.test(type)),
           installment: /תשלומים/.test(type) ? type : '',
           pending: (src === 'leumi' && map.note !== undefined && /תנועות היום/.test(String(r[map.note] || ''))) || undefined,
@@ -205,8 +207,10 @@ export async function prepareImport(state, files) {
   const dup = rows.length - fresh.length;
 
   // דביט: עסקה שמופיעה גם בעו"ש וגם במקס נספרת פעם אחת (מסירים מצד מקס)
-  const leumiAll = [...state.transactions.filter((t) => t.source === 'leumi' && !t.deleted), ...rows.filter((r) => r.source === 'leumi')];
-  const usedL = new Set();
+  // שורה שכבר שמורה מופיעה פעם אחת בלבד (העותק השמור, לא זה מהקובץ) – אחרת הסימון "הוצא" נופל על עותק שלא נשמר
+  const savedIds = new Set(state.transactions.map((t) => t.id));
+  const leumiAll = [...state.transactions.filter((t) => t.source === 'leumi' && !t.deleted), ...rows.filter((r) => r.source === 'leumi' && !savedIds.has(r.id))];
+  const usedL = new Set(state.transactions.filter((t) => t.debitPair && !t.deleted).map((t) => t.debitPair));
   // אם בעו"ש כתוב רק "לאומי דביט" (בלי שם בית העסק) – שומרים את שורת מקס ומוציאים את שורת הבנק.
   // אם בעו"ש יש שם בית עסק – להפך.
   let debitMatched = 0, debitUnmatched = 0;
@@ -217,10 +221,20 @@ export async function prepareImport(state, files) {
     usedL.add(m.id); debitMatched++;
     r.debitPair = m.id;
     if (GENERIC_DEBIT.test(m.desc)) {
-      m.excluded = true; m.excludedWhy = 'דביט – הפירוט נמצא במקס';
-      if (!rows.includes(m)) excludeExisting.push(m.id);
+      if (savedIds.has(m.id)) excludeExisting.push(m.id);
+      else { m.excluded = true; m.excludedWhy = 'דביט – הפירוט נמצא במקס'; }
     } else { r.excluded = true; r.excludedWhy = 'דביט – נספר בעו"ש'; }
   }
+  // הכיוון ההפוך: עו"ש מיובא אחרי מקס – "לאומי דביט" חדש מול שורת דביט של מקס שכבר שמורה ואין לה זוג חי
+  const liveIds = new Set(state.transactions.filter((t) => !t.deleted && !t.excluded).map((t) => t.id));
+  const maxOpen = state.transactions.filter((t) => t.source === 'max' && t.debit && !t.deleted && !t.excluded && !(t.debitPair && liveIds.has(t.debitPair) && usedL.has(t.debitPair)));
+  for (const l of fresh.filter((x) => x.source === 'leumi' && GENERIC_DEBIT.test(x.desc) && x.amount < 0 && !x.excluded)) {
+    const m = maxOpen.find((t) => !t._paired && t.amount === l.amount && Math.abs(new Date(l.date) - new Date(t.date)) <= 4 * 86400000);
+    if (!m) continue;
+    m._paired = true; debitMatched++;
+    l.excluded = true; l.excludedWhy = 'דביט – הפירוט נמצא במקס';
+  }
+  for (const t of maxOpen) delete t._paired;
 
   const checks = runChecks(state, rows);
   const latest = rows.filter((r) => r.source === 'leumi' && r.balance != null).sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1));
