@@ -153,9 +153,14 @@ function todayCard(s, streak) {
     return `<section class="card today tone-low" data-act="money" role="button">
       <div class="today-k">פנוי להוציא החודש</div>
       <div class="today-v">₪0</div>
-      <div class="today-why">ההכנסות הצפויות (${nis(p.income)}) לא מכסות את הקבועות (${nis(p.fixed)}), ההכרחיות (${nis(p.essentials)}) והחיסכון (${nis(p.saving)}). חסרים ${nis(-p.free)}, והם יוצאים מהחיסכון לחירום.</div>
-      ${essBar(p, essPct)}
-      <div class="pace-st"><i class="low"></i><span><b>כדאי להוציא רק על הכרחי</b><br>הפירוט המלא במסך "כסף"</span></div>
+      <div class="tc-rows">
+        <div><span>נכנס החודש</span><b>${nis(p.income)}</b></div>
+        <div><span>פחות קבועות</span><b>${nis(p.fixed)}</b></div>
+        <div><span>פחות הכרחיות (ממוצע)</span><b>${nis(p.essentials)}</b></div>
+        <div><span>פחות חיסכון</span><b>${nis(p.saving)}</b></div>
+        <div class="tc-sum"><span>חסר החודש</span><b>${nis(-p.free)}</b></div>
+      </div>
+      <div class="pace-st"><i class="low"></i><span><b>החוסר יוצא מהחיסכון לחירום</b><br>לכן כדאי להוציא רק על הכרחי</span></div>
     </section>`;
   }
   return `<section class="card today tone-${tone}" data-act="money" role="button">
