@@ -767,4 +767,30 @@ svg.chart { height: auto; stroke: none; fill: none; stroke-width: 1; }
 .shop-it.done .shop-t { text-decoration: line-through; }
 .shop-it.done .shop-ck { background: var(--ok); border-color: var(--ok); }
 .shop-dh { display: flex; justify-content: space-between; align-items: center; margin: 16px 4px 2px; font-size: 13px; color: var(--ink3); }
-.shop-empty { padding: 18px 4px; text-align: center; font-size: 14px; }
+.shop-empty { padding: 18px 4px; text-align: center; font-size: 14px; }/* ---------- לוז: "איפה אני היום", סקירת שבוע, תזכורת למשימה ---------- */
+.ag-where { display: flex; flex-wrap: wrap; gap: 4px 12px; width: 100%; margin: 2px 0 8px; padding: 6px 10px; border: 0; border-radius: 10px; font: inherit; font-size: 12.5px; text-align: right; color: var(--ink2);
+  background: var(--fill); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+button.ag-where { cursor: pointer; }
+.ag-where > span { display: inline-flex; align-items: center; gap: 5px; }
+.ag-where > span i, .rv-w i, .rv-who i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--pc); }
+.ag-where .ag-where-e { color: var(--ink3); }
+.ag-brief .ag-where { margin: 8px 0 2px; }
+.ag-brief-rv { margin-top: 6px; font-size: 13px; color: var(--gold-t); }
+.ag-rv { background: color-mix(in srgb, var(--p0) 16%, var(--card)); }
+.ag-rv i { background: var(--p0); }
+.ag-rvlink { margin-top: 4px; }
+.rv-who { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: -4px 0 10px; font-size: 13px; color: var(--ink2); }
+.rv-who span, .rv-w span { display: inline-flex; align-items: center; gap: 5px; }
+.rv-days { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.rv-day { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 9px 10px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: right; cursor: pointer; }
+.rv-day:last-child { border-bottom: 0; }
+.rv-w { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; color: var(--ink2); font-size: 12px; }
+.rv-n { color: var(--ink3); font-size: 12px; white-space: nowrap; }
+.rv-line { margin: 8px 0 0; font-size: 13.5px; }
+.rv-t { flex: 1; min-width: 0; font-size: 14px; }
+.rm-box { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; }
+.rm-box .rm-on { margin: 0; }
+.rm-box [hidden] { display: none; }
+.rm-when { margin-top: 8px; }
+.rm-note { margin: 6px 0 0; }
+#whPick { flex-wrap: wrap; overflow: visible; }
