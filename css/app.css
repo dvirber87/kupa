@@ -934,3 +934,25 @@ details.fold[open] .fold-ch { transform: rotate(-90deg); }
 .rv-load > span:not(.muted) { display: inline-flex; align-items: center; gap: 5px; }
 .rv-load i { width: 8px; height: 8px; border-radius: 50%; background: var(--pc); }
 
+
+/* ===== מסך הבית בסגנון אפליקציית בנק (v34) ===== */
+.hm-hero{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;text-align:right;padding:18px;margin-bottom:14px;font:inherit;color:inherit}
+.hm-k{font-size:13px;color:var(--ink2)}
+.hm-bal{font-size:40px;font-weight:700;letter-spacing:-.5px;line-height:1.15;direction:ltr;text-align:right}
+.hm-low{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:10px;margin-top:6px;font-size:13px;color:var(--ink2)}
+.hm-low b{color:var(--ink);font-weight:600;white-space:nowrap}
+.hm-qas{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 16px}
+.hm-qa{display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:0;color:var(--ink);font:inherit;font-size:13px;padding:0;cursor:pointer}
+.hm-qi{width:52px;height:52px;border-radius:50%;background:var(--card);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--gold)}
+.hm-qa.warn .hm-qi{border-color:var(--warn);color:var(--warn)}
+.hm-qa small{font-size:11px;color:var(--ink3);margin-top:-2px}
+.hm-qa.warn small{color:var(--warn)}
+.hm-month{display:flex;flex-direction:column;gap:8px;width:100%;text-align:right;padding:14px 16px;margin-bottom:14px;font:inherit;color:inherit}
+.hm-mh,.hm-mr{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14px}
+.hm-mh{font-weight:600;font-size:15px}
+.hm-month .bar{display:block}
+.hm-sec{font-size:13px;color:var(--ink2);margin:16px 4px 6px}
+.hm-goals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}
+.hm-goal{display:flex;flex-direction:column;gap:4px;text-align:right;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px;font:inherit;color:var(--ink);font-size:13px;cursor:pointer}
+.hm-goal b{font-size:17px}
+.hm-goal .bar{display:block}
