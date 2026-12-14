@@ -460,3 +460,26 @@ export function topDecision(s) {
   if (options[0]) options[0].rec = true;
   return { q: `כדי שבחיסכון לחירום יישארו לפחות ${nis(s.settings.floor)}, חסרים ${nis(gap)}. מה עושים?`, options, gap };
 }
+
+/* ---------- תקציב שבועי לגמיש ---------- */
+
+/** השבוע (ראשון–שבת, בתוך החודש): כמה מותר לגמיש השבוע, כמה כבר יצא וכמה נשאר.
+ *  התקציב = מה שנשאר מהגמיש בתחילת השבוע, מחולק לפי מספר הימים שנשארו בחודש. */
+export function weekPlan(s, p = monthPlan(s)) {
+  const day = 86400000;
+  const iso = (t) => new Date(t).toISOString().slice(0, 10);
+  const today = todayISO();
+  const t0 = new Date(today + 'T00:00:00Z').getTime();
+  const dow = new Date(t0).getUTCDay(); // 0 = ראשון
+  const ws = iso(t0 - dow * day), we = iso(t0 + (6 - dow) * day);
+  const mStart = p.ym + '-01', mEnd = p.ym + '-' + String(p.dim).padStart(2, '0');
+  const from = ws < mStart ? mStart : ws, to = we > mEnd ? mEnd : we;
+  const dd = (a, b) => Math.round((new Date(b) - new Date(a)) / day);
+  const discIds = new Set(p.disc.map((d) => d.cat.id));
+  const spentIn = (a, b) => -sum(liveTx(s).filter((t) => discIds.has(t.cat) && t.date >= a && t.date <= b), (t) => t.amount);
+  const before = from > mStart ? spentIn(mStart, iso(new Date(from).getTime() - day)) : 0;
+  const leftAtStart = p.free - before;
+  const budget = Math.max(0, Math.round((leftAtStart * (dd(from, to) + 1)) / (dd(from, mEnd) + 1)));
+  const spent = spentIn(from, today);
+  return { from, to, budget, spent, left: budget - spent, resetsSunday: we <= mEnd };
+}

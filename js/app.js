@@ -13,6 +13,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
 let tab = 'home';
 let moneyMonth = thisMonth();
+const openFolds = {}; // אילו חלקים פתוחים במסך "כסף"
 let taskFilter = 'open';
 let agMode = 'week'; // day | week | month | tasks – נפתח על השבוע הנוכחי
 let agLateOpen = false; // תיבת "באיחור" מקופלת עד שפותחים
@@ -125,18 +126,23 @@ function goalsCard(s) {
   const colors = ['var(--ok)', 'var(--gold)', '#8e7cc3'];
   // שלוש החשובות, בעיגולי התקדמות; השם מקוצר ("רכב לפני הלידה" → "רכב")
   const short = (n) => n.replace(/ לפני הלידה| ללידה| בחו"ל/g, '').replace(/^הכנה$/, 'לידה');
+  const ym = thisMonth();
+  const inThis = sum(list, (g) => goals.inMonth(g, ym));
+  const need = sum(goals.openMoney(s), (g) => Math.max(0, goals.monthlyNeed(g, ym) - goals.inMonth(g, ym)));
   return `<div class="sec-h"><span>המטרות שלנו</span><button class="link" data-act="goals">הכול ›</button></div>
     <section class="goal-rings">
     ${list.slice(0, 3).map((g, i) => {
       const pct = Math.round(goals.progress(g) * 100);
       const st = goals.steps(g);
       const isMoney = !goals.isLife(g) && g.target > 0;
-      const sub = isMoney ? `${nis(g.saved || 0)} מתוך ${nis(g.target)}` : st.length ? `${st.filter((x) => x.done).length} מתוך ${st.length} צעדים` : 'בלי צעדים עדיין';
+      const got = goals.inMonth(g, ym);
+      const sub = isMoney ? (got ? `+${nis(got)} החודש` : `${nis(g.saved || 0)} מתוך ${nis(g.target)}`) : st.length ? `${st.filter((x) => x.done).length} מתוך ${st.length} צעדים` : 'בלי צעדים עדיין';
       return `<button class="gr" data-goal="${g.id}">
         <span class="gr-ring" style="--p:${pct};--c:${colors[i]}"><b>${pct ? pct + '%' : (g.icon || '🎯')}</b></span>
-        <span class="gr-n">${esc(short(g.name))}</span><small>${esc(sub)}</small></button>`;
+        <span class="gr-n">${esc(short(g.name))}</span><small class="${got ? 'ok-t' : ''}">${esc(sub)}</small></button>`;
     }).join('')}
-    </section>`;
+    </section>
+    ${goals.openMoney(s).length ? `<button class="card dep-row" data-act="deposit"><span>${inThis ? `החודש נכנסו למטרות <b class="ok-t">${nis(inThis)}</b>` : 'עוד לא הופקד למטרות החודש'}</span><small>${need > 0 ? `כדי לעמוד בזמנים חסר ${nis(need)} · ` : ''}הפקדה ›</small></button>` : ''}`;
 }
 
 /** כרטיס הכסף במסך הבית – מינימלי: רק התשובה (כמה גמיש, כמה להיום, ובאיזה קצב).
@@ -146,10 +152,15 @@ function todayCard(s, streak) {
   const tone = p.status === 'good' ? 'ok' : p.status === 'close' ? 'mid' : 'low';
   const lastDay = p.daysLeft <= 1;
   const st = { good: 'בקצב טוב', close: 'קצת מעל הקצב', fast: 'מהר מהקצב – כדאי להאט', over: 'הגמיש של החודש נגמר', short: 'ההכנסה לא מכסה את החודש' }[p.status];
-  const head = p.status === 'short' ? `<div class="today-v">₪0</div><div class="today-sub bad-t">חסרים ${nis(-p.free)} החודש</div>`
-    : p.left > 0 ? `<div class="today-v">${money(p.left)}</div>
-      <div class="today-day"><span class="td-pill">${lastDay ? 'היום האחרון בחודש' : `אפשר היום <b>${nis(p.perDay)}</b>`}</span>${lastDay ? '' : `<span>עוד ${p.daysLeft} ימים</span>`}</div>`
-    : `<div class="today-v">₪0</div><div class="today-sub bad-t">חרגתם ב-${nis(-p.left)}</div>`;
+  // השבוע: יחידה שזוג באמת מנהל – כמה נשאר לגמיש עד יום ראשון
+  const w = calc.weekPlan(s, p);
+  const reset = w.resetsSunday ? 'מתאפס ביום ראשון' : 'עד סוף החודש';
+  const week = w.budget > 0
+    ? `<div class="today-day"><span class="td-pill">השבוע נשאר <b class="${w.left < 0 ? 'bad-t' : ''}">${w.left < 0 ? '−' : ''}${nis(Math.abs(w.left))}</b> מתוך ${nis(w.budget)}</span><span>${reset}</span></div>`
+    : `<div class="today-day"><span class="td-pill">השבוע יצא <b>${nis(Math.max(0, w.spent))}</b> על גמיש</span><span>${reset}</span></div>`;
+  const head = p.status === 'short' ? `<div class="today-v">₪0</div><div class="today-sub bad-t">חסרים ${nis(-p.free)} החודש</div>${week}`
+    : p.left > 0 ? `<div class="today-v">${money(p.left)}</div>${lastDay ? '<div class="today-day"><span class="td-pill">היום האחרון בחודש</span></div>' : week}`
+    : `<div class="today-v">₪0</div><div class="today-sub bad-t">חרגתם ב-${nis(-p.left)}</div>${week}`;
   return `<section class="card today today-min tone-${tone}" data-act="money" role="button">
       <div class="today-k">גמיש החודש</div>
       ${head}
@@ -317,6 +328,7 @@ function act(what, extra) {
   if (what === 'tasks') { agMode = 'tasks'; return go('agenda'); }
   if (what === 'goals') { futMode = 'goals'; return go('future'); }
   if (what === 'shop') return openShop();
+  if (what === 'deposit') return openGoalDeposit();
   if (['home', 'money', 'agenda', 'future', 'advisor'].includes(what)) return go(what);
 }
 
@@ -347,6 +359,18 @@ function moneyView(s) {
   const months = [...new Set([thisMonth(), ...calc.liveTx(s).map((t) => monthKey(t.date))])].sort().reverse().slice(0, 8);
   const cm = calc.cats(s);
   const others = Object.entries(ms.byCat).filter(([k]) => !['variable'].includes(cm[k]?.group) && !fixed.some((f) => f.cat.id === k));
+  const essL = env.list.filter((e) => e.essential), discL = env.list.filter((e) => !e.essential);
+  const discSpent = sum(discL, (e) => e.budget - e.left);
+  const flex = moneyMonth === thisMonth() ? calc.monthPlan(s).free : null; // הגמיש של החודש – אותו מספר כמו בבית
+  const pctOf = (l) => { const b = sum(l, (e) => e.budget); return b ? sum(l, (e) => e.budget - e.left) / b : 0; };
+  // כל חלק מקופל לשורה אחת עם הסיכום שלו; נפתח בנגיעה (והמצב נשמר בין רינדורים)
+  const fold = (key, title, list, total, pct, body, payBar = false) => {
+    const cls = pct == null ? '' : payBar ? 'ok' : pct > 1 ? 'bad' : pct > 0.85 ? 'warn' : 'ok';
+    return `<details class="card fold" data-fold="${key}" ${openFolds[key] ? 'open' : ''}>
+      <summary><span class="fold-t">${title}</span><span class="fold-v">${total}</span><span class="fold-ch" aria-hidden="true">‹</span>
+        ${pct == null ? '' : `<span class="bar ${cls} fold-bar"><span style="width:${clamp(pct * 100, 0, 100)}%"></span></span>`}</summary>
+      <div class="fold-b">${body}</div></details>`;
+  };
 
   view.innerHTML = `
     <div class="chips" style="margin-bottom:12px">${months.map((m) => `<button class="chip ${m === moneyMonth ? 'on' : ''}" data-m="${m}">${monthName(m, true)}</button>`).join('')}</div>
@@ -367,20 +391,17 @@ function moneyView(s) {
 
     ${moneyMonth === thisMonth() ? planCard(s) : ''}
 
-    <div class="section-title">הכרחיות – לפי ממוצע <button class="link" data-act="budget">עריכה</button></div>
-    <section class="card">${env.list.filter((e) => e.essential).map(envRow).join('') || '<div class="muted small">אין נושאים מסומנים כהכרחיים</div>'}</section>
-    <div class="section-title">משתנות – מתוך הפנוי</div>
-    <section class="card">${env.list.filter((e) => !e.essential).map(envRow).join('')}
-      <div class="src" style="margin-top:6px">הסכום ליד כל נושא הוא קו מנחה. מה שקובע הוא הפנוי הכולל.</div></section>
-
-    <div class="section-title">תשלומים קבועים החודש</div>
-    <section class="card">
-      ${fixed.map((f) => `<div class="item" data-cat="${f.cat.id}"><span class="ic">${f.cat.icon}</span><div class="main"><div class="t">${esc(f.cat.name)}</div><div class="s">צפוי ${money(f.expected)}${f.cat.until ? ` · עד ${monthName(f.cat.until, true)}` : ''}</div></div>
-        <span class="amt ${f.paid >= f.expected * 0.95 ? 'ok-t' : 'muted'}">${f.paid ? money(f.paid) : 'טרם'}</span></div>`).join('')}
-    </section>
-
-    ${others.length ? `<div class="section-title">עוד הוצאות החודש</div><section class="card">${others.map(([k, v]) => `<div class="item" data-cat="${k}"><span class="ic">${cm[k]?.icon || '•'}</span><div class="main"><div class="t">${esc(cm[k]?.name || k)}</div></div><span class="amt">${money(v)}</span></div>`).join('')}</section>` : ''}
+    ${fold('ess', '🛒 הכרחיות – לפי ממוצע', essL, `${nis(sum(essL, (e) => e.budget - e.left))} מתוך ${nis(sum(essL, (e) => e.budget))}`, pctOf(essL),
+      (essL.map(envRow).join('') || '<div class="muted small">אין נושאים מסומנים כהכרחיים</div>') + '<button class="link small" data-act="budget" style="margin-top:6px">עריכת התקציב ›</button>')}
+    ${fold('disc', '🎈 משתנות – מתוך הגמיש', discL, `${nis(discSpent)}${flex == null ? '' : flex > 0 ? ` מתוך ${nis(flex)}` : ' · אין גמיש החודש'}`, flex == null ? pctOf(discL) : flex > 0 ? discSpent / flex : (discSpent > 0 ? 2 : 0),
+      discL.map(envRow).join('') + '<div class="src" style="margin-top:6px">הסכום ליד כל נושא הוא קו מנחה. מה שקובע הוא הגמיש הכולל.</div>')}
+    ${fold('fixed', '📌 תשלומים קבועים', fixed, `שולמו ${nis(sum(fixed, (f) => f.paid))} מתוך ${nis(sum(fixed, (f) => f.expected))}`, sum(fixed, (f) => f.expected) ? sum(fixed, (f) => f.paid) / sum(fixed, (f) => f.expected) : 0,
+      fixed.map((f) => `<div class="item" data-cat="${f.cat.id}"><span class="ic">${f.cat.icon}</span><div class="main"><div class="t">${esc(f.cat.name)}</div><div class="s">צפוי ${money(f.expected)}${f.cat.until ? ` · עד ${monthName(f.cat.until, true)}` : ''}</div></div>
+        <span class="amt ${f.paid >= f.expected * 0.95 ? 'ok-t' : 'muted'}">${f.paid ? money(f.paid) : 'טרם'}</span></div>`).join(''), true)}
+    ${others.length ? fold('other', '📎 עוד הוצאות החודש', others, nis(sum(others, ([, v]) => v)), null,
+      others.map(([k, v]) => `<div class="item" data-cat="${k}"><span class="ic">${cm[k]?.icon || '•'}</span><div class="main"><div class="t">${esc(cm[k]?.name || k)}</div></div><span class="amt">${money(v)}</span></div>`).join('')) : ''}
   `;
+  view.querySelectorAll('details.fold').forEach((d) => (d.ontoggle = () => { openFolds[d.dataset.fold] = d.open; }));
   view.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { moneyMonth = b.dataset.m; render(); }));
   view.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => openTxList({ cat: b.dataset.cat, month: moneyMonth })));
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => ({ import: openImport, alltx: () => openTxList({}), budget: openBudget })[b.dataset.act]()));
@@ -1160,17 +1181,62 @@ function goalsView(s) {
         <div class="ring" style="--p:${p}"><div>${g.icon || '🎯'}</div></div>
         <div class="goal-main"><div class="goal-t">${esc(g.name)}</div>
           <div class="muted small">${goalSub(g)}${g.due ? ' · עד ' + monthName(g.due) : ''}</div>
+          ${goals.monthlyNeed(g, thisMonth()) ? `<div class="small goal-need">צריך ${nis(goals.monthlyNeed(g, thisMonth()))} בחודש כדי להגיע בזמן${goals.inMonth(g, thisMonth()) ? ` · <span class="ok-t">החודש +${nis(goals.inMonth(g, thisMonth()))}</span>` : ''}</div>` : ''}
           ${nx ? `<div class="goal-next">הבא: ${esc(nx.text)}${nx.date ? ' · ' + fmtDate(nx.date) : ''}</div>` : ''}
           <div class="goal-tags"><span class="tag">${goals.isLife(g) ? 'חיים' : 'כסף'}</span><span class="tag">${esc(g.owner || ag.BOTH)}</span><b>${p}%</b></div></div>
         <div class="goal-move"><button data-up="${g.id}" ${i === 0 ? 'disabled' : ''} aria-label="להעלות בעדיפות">▲</button><button data-down="${g.id}" ${i === list.length - 1 ? 'disabled' : ''} aria-label="להוריד בעדיפות">▼</button></div>
       </section>`;
     }).join('') || '<div class="empty">עוד אין מטרות.</div>'}
-    <button class="btn block" id="gAdd" style="margin-top:6px">+ מטרה חדשה</button>
+    ${goals.openMoney(s).length ? '<button class="btn block" id="gDep" style="margin-top:6px">₪ הפקדה למטרות – לפי סדר החשיבות</button>' : ''}
+    <button class="btn ghost block" id="gAdd" style="margin-top:6px">+ מטרה חדשה</button>
     <p class="src">הסדר כאן הוא סדר העדיפות (▲▼). מטרת כסף מתקדמת לפי מה שכבר בצד, ומטרת חיים לפי הצעדים שסומנו. צעד עם תאריך מופיע גם בלוז.</p>`;
   bindFutSeg();
   view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
   view.querySelectorAll('[data-up],[data-down]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); moveGoal(b.dataset.up || b.dataset.down, b.dataset.up ? -1 : 1); }));
   $('#gAdd').onclick = () => openGoalEdit(null);
+  if ($('#gDep')) $('#gDep').onclick = () => openGoalDeposit();
+}
+
+/** הפקדה למטרות: סכום אחד מתחלק אוטומטית לפי סדר החשיבות – קודם הצורך החודשי של כל מטרה, והעודף לראשונה. */
+function openGoalDeposit() {
+  const s = getState();
+  const ym = thisMonth();
+  const open = goals.openMoney(s);
+  const need = sum(open, (g) => Math.max(0, goals.monthlyNeed(g, ym) - goals.inMonth(g, ym)));
+  openSheet(`<h3>הפקדה למטרות</h3>
+    <p class="muted small" style="margin-top:0">כמה העברתם החודש לחיסכון בשביל המטרות? הסכום יתחלק לפי סדר החשיבות: קודם מה שכל מטרה צריכה החודש כדי להגיע בזמן, והעודף – לראשונה ברשימה.</p>
+    <label class="f">סכום (₪)</label><input class="in" id="depAmt" inputmode="numeric" placeholder="${need ? Math.round(need / 100) : ''}">
+    ${need ? `<div class="src">כדי לעמוד בכל המועדים צריך החודש ${nis(need)}.</div>` : ''}
+    <div id="depPrev" style="margin-top:12px"></div>
+    <button class="btn block" id="depOk" disabled>הפקדה</button>
+    <p class="src">ההפקדה רק נרשמת כאן – את הכסף עצמו מעבירים בבנק. אפשר לתקן סכום של מטרה במסך המטרה ("כבר בצד").</p>`, (root) => {
+    let plan = null;
+    const draw = () => {
+      const amt = toAg($('#depAmt', root).value);
+      plan = amt > 0 ? goals.allocate(getState(), amt, ym) : null;
+      $('#depPrev', root).innerHTML = plan ? `<section class="card plan" style="margin:0 0 10px">
+          ${plan.parts.map((x) => `<div class="pl-row"><span>${x.goal.icon || '🎯'} ${esc(x.goal.name)}<small>${nis((x.goal.saved || 0) + x.amount)} מתוך ${nis(x.goal.target)} אחרי ההפקדה</small></span><b>${nis(x.amount)}</b></div>`).join('')}
+          ${plan.rest > 0 ? `<div class="src">${nis(plan.rest)} נשארים – כל המטרות הגיעו ליעד.</div>` : ''}
+        </section>` : '';
+      $('#depOk', root).disabled = !(plan && plan.parts.length);
+    };
+    $('#depAmt', root).oninput = draw;
+    $('#depOk', root).onclick = () => {
+      if (!plan) return;
+      update((st) => {
+        for (const x of plan.parts) {
+          const g = st.goals.find((y) => y.id === x.goal.id);
+          if (!g) continue;
+          g.saved = (g.saved || 0) + x.amount;
+          g.deposits = g.deposits || [];
+          g.deposits.push({ id: uid(), ym, amount: x.amount, by: config.me, at: now() });
+          touch(g);
+        }
+      });
+      closeSheet();
+      toast(`נכנסו ${nis(sum(plan.parts, (x) => x.amount))} למטרות`);
+    };
+  });
 }
 
 function moveGoal(id, dir) {
