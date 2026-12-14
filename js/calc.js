@@ -202,7 +202,10 @@ export function monthPlan(s, ym = thisMonth()) {
   if (s.settings.saveTarget) savingLines.push(['יעד חיסכון חודשי', s.settings.saveTarget]);
   const saving = sum(savingLines, (x) => x[1]);
   const free = income - fixed - essentials - saving; // פנוי למשתנות בתחילת החודש
-  const discSpent = sum(disc, (e) => e.spent) + (ms.byCat.uncat || 0); // לא מסווג נספר כמשתנה, כדי שלא ייראה טוב מדי
+  // לא מסווג לא נספר כגמיש (רובו סופר ודלק שמחכים לקובץ מקס) – הוא מוצג בנפרד כ"מחכה לסיווג"
+  const uncat = ms.byCat.uncat || 0;
+  const discSpent = sum(disc, (e) => e.spent);
+  const discAvg = sum(disc, (e) => e.avg); // כמה הוצאתם על גמיש בממוצע בחודשים האחרונים
   const left = free - essOver - discSpent;
   const dim = daysInMonth(ym);
   const day = ym === thisMonth() ? Number(todayISO().slice(8)) : dim;
@@ -211,7 +214,7 @@ export function monthPlan(s, ym = thisMonth()) {
   const plannedDisc = Math.round((Math.max(0, free) * day) / dim);
   const ratio = plannedDisc ? (discSpent + essOver) / plannedDisc : 0;
   const status = free <= 0 ? 'short' : left <= 0 ? 'over' : ratio <= 1 ? 'good' : ratio <= 1.15 ? 'close' : 'fast';
-  return { ym, inc, income, incomeSoFar: ms.income, fixedLines, fixed, ess, essentials, essSpent, essOver, disc, discSpent,
+  return { ym, inc, income, incomeSoFar: ms.income, fixedLines, fixed, ess, essentials, essSpent, essOver, disc, discSpent, uncat, discAvg,
     savingLines, saving, free, left, perDay, day, dim, daysLeft, plannedDisc, status, avgMonths: avgs.months };
 }
 

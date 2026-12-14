@@ -138,47 +138,43 @@ function goalsCard(s) {
     </section>`;
 }
 
-/** כרטיס הכסף במסך הבית: הפנוי החודש (אחרי קבועות, הכרחיות לפי ממוצע וחיסכון) ומה אפשר היום. */
+/** כרטיס הכסף במסך הבית: "גמיש החודש" – מה שנשאר אחרי קבועות, הכרחיות (לפי ממוצע) וחיסכון.
+ *  תמיד מוצג החשבון בשורות, כדי שיהיה ברור מאיפה המספר מגיע. */
 function todayCard(s, streak) {
   const p = calc.monthPlan(s);
   const tone = p.status === 'good' ? 'ok' : p.status === 'close' ? 'mid' : 'low';
   const lastDay = p.daysLeft <= 1;
-  const discNames = p.disc.filter((d) => d.cat.budget > 0 || d.spent > 0).slice(0, 3).map((d) => d.cat.name.split(/ ו| –/)[0]);
-  const freeBudget = Math.max(0, p.free);
-  const spentPct = freeBudget ? Math.min(100, Math.round(((p.discSpent + p.essOver) / freeBudget) * 100)) : 100;
-  const dayPct = Math.round((p.day / p.dim) * 100);
+  const used = p.discSpent + p.essOver;
+  const stTxt = {
+    good: ['בקצב טוב החודש', `לפי התכנון, עד היום היה אמור לצאת ${nis(p.plannedDisc)} מהגמיש`],
+    close: ['קצת מעל הקצב', 'כדאי להאט מעט בהוצאות שאינן הכרחיות'],
+    fast: ['מהר מהקצב', 'כדאי לעצור הוצאות שאינן הכרחיות עד סוף החודש'],
+    over: ['הגמיש של החודש נגמר', 'מכאן, כל הוצאה שאינה הכרחית יוצאת מהחיסכון לחירום'],
+    short: ['ההכנסה לא מכסה את הקבועות, ההכרחיות והחיסכון', 'החוסר יוצא מהחיסכון לחירום – כדאי להוציא רק על הכרחי'],
+  }[p.status];
   const essPct = p.essentials ? Math.min(100, Math.round((p.essSpent / p.essentials) * 100)) : 0;
-  const stTxt = { good: 'בקצב טוב החודש', close: 'קצת מעל הקצב – כדאי להאט מעט', fast: 'מהר מהקצב – כדאי לעצור הוצאות לא הכרחיות', over: 'הפנוי של החודש נגמר', short: 'החודש אין כסף פנוי' }[p.status];
-  if (p.status === 'short') {
-    return `<section class="card today tone-low" data-act="money" role="button">
-      <div class="today-k">פנוי להוציא החודש</div>
-      <div class="today-v">₪0</div>
+  const head = p.status === 'short' ? `<div class="today-v">₪0</div><div class="today-sub bad-t">חסרים ${nis(-p.free)} החודש</div>`
+    : p.left > 0 ? `<div class="today-v">${money(p.left)}</div>
+      <div class="today-day"><span class="td-pill">${lastDay ? 'היום האחרון בחודש' : `אפשר היום <b>${nis(p.perDay)}</b>`}</span>${lastDay ? '' : `<span>עוד ${p.daysLeft} ימים בחודש</span>`}</div>`
+    : `<div class="today-v">₪0</div><div class="today-sub bad-t">חרגתם ב-${nis(-p.left)}</div>`;
+  return `<section class="card today tone-${tone}" data-act="money" role="button">
+      <div class="today-k">גמיש החודש</div>
+      ${head}
       <div class="tc-rows">
         <div><span>נכנס החודש</span><b>${nis(p.income)}</b></div>
         <div><span>פחות קבועות</span><b>${nis(p.fixed)}</b></div>
-        <div><span>פחות הכרחיות (ממוצע)</span><b>${nis(p.essentials)}</b></div>
+        <div><span>פחות הכרחיות (לפי ממוצע)</span><b>${nis(p.essentials)}</b></div>
         <div><span>פחות חיסכון</span><b>${nis(p.saving)}</b></div>
-        <div class="tc-sum"><span>חסר החודש</span><b>${nis(-p.free)}</b></div>
+        <div class="tc-sum"><span>גמיש לכל החודש</span><b class="${p.free < 0 ? 'bad-t' : ''}">${p.free < 0 ? 'חסר ' : ''}${nis(Math.abs(p.free))}</b></div>
+        ${p.free > 0 ? `<div><span>יצא עד היום על גמיש${p.essOver ? ' (כולל חריגה בהכרחיות)' : ''}</span><b>${nis(used)}</b></div>` : ''}
       </div>
-      <div class="pace-st"><i class="low"></i><span><b>החוסר יוצא מהחיסכון לחירום</b><br>לכן כדאי להוציא רק על הכרחי</span></div>
+      <div class="ess-l"><span>הכרחיות: יצא ${nis(p.essSpent)} מתוך ממוצע ${nis(p.essentials)}</span></div>
+      <div class="pace-bar ess-bar" aria-hidden="true"><span style="width:${essPct}%"></span></div>
+      ${p.discAvg ? `<div class="tc-note">לשם השוואה: בחודשים האחרונים הוצאתם על גמיש (ביגוד, מתנות, בילויים…) בממוצע ${nis(p.discAvg)} בחודש</div>` : ''}
+      ${p.uncat > 0 ? `<button class="tc-wait" data-act="import"><span>⏳ ${nis(p.uncat)} מחכים לסיווג ולא נספרו</span><small>ייבוא מקס ›</small></button>` : ''}
+      <div class="pace-st"><i class="${tone}"></i><span><b>${esc(stTxt[0])}</b><br>${esc(stTxt[1])}</span></div>
+      ${streak >= 2 && p.status === 'good' ? `<div class="streak">${streak} ימים ברצף בתוך הקצב</div>` : ''}
     </section>`;
-  }
-  return `<section class="card today tone-${tone}" data-act="money" role="button">
-      <div class="today-k">פנוי להוציא החודש</div>
-      <div class="today-v">${money(Math.max(0, p.left))}</div>
-      ${p.left > 0 ? `<div class="today-day"><span class="td-pill">${lastDay ? 'היום האחרון בחודש' : `אפשר היום <b>${nis(p.perDay)}</b>`}</span>${lastDay ? '' : `<span>עוד ${p.daysLeft} ימים בחודש, כולל היום</span>`}</div>` : ''}
-      <div class="today-why">מה שנשאר אחרי קבועות, הכרחיות וחיסכון – ל${esc(discNames.join(', ') || 'הוצאות משתנות')} וכו׳.</div>
-      <div class="pace-bar" aria-hidden="true"><span style="width:${spentPct}%"></span><i style="right:${dayPct}%"></i></div>
-      <div class="pace-l"><span>יצא על משתנות ${nis(p.discSpent + p.essOver)} מתוך ${nis(freeBudget)}</span><span>הקו = היום בחודש</span></div>
-      ${essBar(p, essPct)}
-      <div class="pace-st"><i class="${tone}"></i><span><b>${esc(stTxt)}</b>${p.status !== 'over' ? `<br>לפי התכנון, עד היום היה אמור לצאת ${nis(p.plannedDisc)}` : ''}</span></div>
-      ${streak >= 2 ? `<div class="streak">${streak} ימים ברצף בתוך הקצב</div>` : ''}
-    </section>`;
-}
-function essBar(p, essPct) {
-  const names = p.ess.slice(0, 2).map((e) => e.cat.name.split(/ ו| –/)[0]).join(' ו');
-  return `<div class="ess-l"><span>הכרחיות (${esc(names)}…): ${nis(p.essSpent)} מתוך ממוצע ${nis(p.essentials)}</span></div>
-      <div class="pace-bar ess-bar" aria-hidden="true"><span style="width:${essPct}%"></span></div>`;
 }
 
 /** כרטיס "היום בלוז" במסך הבית: מה עוד מחכה היום, של שנינו. */
