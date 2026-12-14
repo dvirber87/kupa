@@ -867,3 +867,17 @@ button.ag-where { cursor: pointer; }
 .tc-wait-a { color: var(--gold-t); white-space: nowrap; font-weight: 600; }
 .uc-info { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--fill); font-size: 13px; line-height: 1.6; color: var(--ink2); display: grid; gap: 6px; }
 
+
+/* ===== מטרות שזזות, תקציב שבועי, מסך כסף מקופל ===== */
+.dep-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 11px 14px; border: 0; font: inherit; color: var(--ink2); font-size: 13.5px; text-align: start; cursor: pointer; margin-top: 10px; }
+.dep-row small { color: var(--gold-t); font-size: 12px; white-space: nowrap; }
+.goal-need { color: var(--ink2); margin-top: 2px; }
+details.fold { padding: 0; overflow: hidden; }
+details.fold > summary { list-style: none; display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 4px 10px; padding: 14px 16px; cursor: pointer; }
+details.fold > summary::-webkit-details-marker { display: none; }
+.fold-t { font-weight: 600; font-size: 15px; }
+.fold-v { font-size: 13.5px; color: var(--ink2); white-space: nowrap; }
+.fold-ch { color: var(--ink3); transition: transform .2s; font-size: 18px; line-height: 1; }
+details.fold[open] .fold-ch { transform: rotate(-90deg); }
+.fold-bar { grid-column: 1 / -1; margin: 4px 0 0; }
+.fold-b { padding: 0 16px 14px; border-top: 1px solid var(--line); padding-top: 10px; }
