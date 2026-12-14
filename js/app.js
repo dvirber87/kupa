@@ -113,6 +113,7 @@ function home(s) {
   `;
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); act(b.dataset.act); }));
   view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
+  view.querySelectorAll('.today [data-tx]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openTx(b.dataset.tx); }));
   $('#agBrief').onclick = () => { agMode = 'day'; agDate = todayISO(); go('agenda'); };
   refreshGoogle();
 }
@@ -154,8 +155,51 @@ function todayCard(s, streak) {
       ${head}
       <div class="tc-why">אחרי קבועות, הכרחיות וחיסכון · הפירוט במסך כסף ›</div>
       <div class="pace-st"><i class="${tone}"></i><span><b>${esc(st)}</b>${streak >= 2 && p.status === 'good' ? ` · ${streak} ימים ברצף` : ''}</span></div>
-      ${p.uncat > 0 ? `<button class="tc-wait" data-act="import"><span>⏳ ${nis(p.uncat)} מחכים לסיווג</span><small>›</small></button>` : ''}
+      ${p.uncat > 0 ? uncatRows(s) : ''}
     </section>`;
+}
+
+/** הוצאות החודש שמחכות לסיווג – כל אחת בשורה, עם מה שידוע עליה. לחיצה פותחת אותה לסיווג. */
+function uncatRows(s) {
+  const ym = thisMonth();
+  const list = s.transactions.filter((t) => !t.deleted && !t.excluded && t.cat === 'uncat' && t.amount < 0 && monthKey(t.date) === ym).sort((a, b) => a.amount - b.amount);
+  if (!list.length) return '';
+  return `<div class="tc-wait-h">⏳ מחכה לסיווג – עוד לא נספר בגמיש</div>
+    ${list.slice(0, 3).map((t) => `<button class="tc-wait" data-tx="${t.id}"><span><b>${esc(t.desc)}</b> · ${fmtDate(t.date)}${t.pending ? ' · זמנית' : ''}</span><span class="tc-wait-a">${nis(-t.amount)} ›</span></button>`).join('')}
+    ${list.length > 3 ? `<div class="src">ועוד ${list.length - 3}…</div>` : ''}`;
+}
+
+/** מה ידוע על תנועה לא מסווגת: האם בוטלה, מאיזה קובץ יגיע הפירוט (ובאילו תאריכים בדיוק), ומה סיווגתם בעבר לדומות. */
+function uncatInfo(s, t) {
+  const day = 86400000;
+  const shift = (iso, d) => new Date(new Date(iso).getTime() + d * day).toISOString().slice(0, 10);
+  const live = s.transactions.filter((x) => !x.deleted && x.id !== t.id);
+  const lastOf = (src) => live.filter((x) => x.source === src && !x.pending).map((x) => x.date).sort().pop() || '';
+  const lastLeumi = lastOf('leumi'), lastMax = lastOf('max');
+  const generic = /^(לאומי )?דביט/.test(t.desc);
+  const lines = [];
+  let cancel = false;
+  lines.push(`מקור: ${t.source === 'leumi' ? 'עו"ש לאומי' : t.source === 'max' ? 'מקס' : 'ידני'}${t.file ? ` · קובץ "${esc(t.file)}"` : ''}${t.card ? ` · כרטיס ${esc(t.card)}` : ''}`);
+  if (t.pending) {
+    const later = lastLeumi > shift(t.date, 3);
+    const final = live.find((x) => x.source === 'leumi' && !x.pending && x.amount === t.amount && Math.abs(new Date(x.date) - new Date(t.date)) <= 5 * day);
+    if (later && !final) {
+      cancel = true;
+      lines.push(`<b>כנראה בוטלה:</b> זו הייתה "תנועה של היום" (עוד לא סופית) בייבוא מלאומי. בייבוא מאוחר יותר, שמגיע עד ${fmtDate(lastLeumi)}, אין חיוב סופי של ${nis(-t.amount)}, וגם במקס אין קנייה כזו. אם אינכם זוכרים קנייה כזו – "לא לספור".`);
+    } else lines.push('זו "תנועה של היום" שעוד לא נקלטה סופית בעו"ש. בייבוא הבא מלאומי היא תתעדכן.');
+  }
+  if (generic && !cancel) {
+    const from = shift(t.date, -4), to = shift(t.date, 4);
+    if (lastMax >= to) lines.push(`קנייה בכרטיס דביט. קובץ מקס כבר מכסה עד ${fmtDate(lastMax)}, ואין בו קנייה של ${nis(-t.amount)} בין ${fmtDate(from)} ל-${fmtDate(to)} – כנראה כרטיס אחר. סווגו כאן לפי הזיכרון.`);
+    else lines.push(`קנייה בכרטיס דביט: שם בית העסק מופיע רק במקס. לייבא קובץ מקס שכולל עסקאות מ-<b>${fmtDate(from)}</b> עד <b>${fmtDate(to)}</b>${lastMax ? ` (הקובץ האחרון ממקס מגיע עד ${fmtDate(lastMax)})` : ''} – והשורה תוחלף לבד בפירוט.`);
+  }
+  const key = t.desc.replace(/\s*·.*$/, '').split(/\s+/).slice(0, 3).join(' ');
+  const cm = calc.cats(s);
+  const similar = generic ? [] : live.filter((x) => x.cat !== 'uncat' && cm[x.cat] && (x.desc.includes(key) || (t.desc.includes('·') && x.desc.includes(t.desc.split('·')[1].trim().split(/\s+/).slice(0, 2).join(' '))))).slice(-3);
+  if (similar.length) lines.push(`בעבר סיווגתם דומות: ${similar.map((x) => `${fmtDate(x.date)} ${nis(Math.abs(x.amount))} → ${cm[x.cat].icon} ${esc(cm[x.cat].name)}`).join(' · ')}`);
+  const same = live.filter((x) => x.amount === t.amount && x.source !== t.source && Math.abs(new Date(x.date) - new Date(t.date)) <= 10 * day && !x.excluded);
+  if (same.length) lines.push(`אותו סכום בדיוק ${same.length === 1 ? 'מופיע' : 'מופיעים'} גם ב: ${same.map((x) => `${esc(x.desc)} (${fmtDate(x.date)})`).join(', ')} – ייתכן שזו אותה הוצאה.`);
+  return { html: `<div class="uc-info">${lines.map((l) => `<div>${l}</div>`).join('')}</div>`, cancel };
 }
 
 /** כרטיס "היום בלוז" במסך הבית: מה עוד מחכה היום, של שנינו. */
@@ -408,9 +452,12 @@ function openTx(txId) {
   if (!t) return;
   let pick = t.cat;
   const words = t.desc.split(/\s+/).slice(0, 2).join(' ');
+  const info = t.cat === 'uncat' && !t.excluded ? uncatInfo(s, t) : null;
   openSheet(`<h3>${esc(t.desc)}</h3>
     <div class="row"><span class="muted">${fmtDate(t.date)}${t.chargeDate ? ` · חיוב ${fmtDate(t.chargeDate)}` : ''} · ${t.source === 'leumi' ? 'עו"ש לאומי' : t.source === 'max' ? 'מקס' : 'ידני'}</span><b>${money(t.amount, { cents: true, plus: true })}</b></div>
     ${t.excluded ? `<div class="alert warn" style="margin-top:10px"><span class="ai">ℹ</span><span>${esc(t.excludedWhy || 'לא נספר')}</span></div>` : ''}
+    ${info ? info.html : ''}
+    ${info?.cancel ? '<button class="btn ghost block" id="txCancel" style="margin-top:8px">🚫 לא לספור – החיוב בוטל</button>' : ''}
     <label class="f">קטגוריה</label>${catPicker(s, t.cat)}
     <label class="f"><input type="checkbox" id="rule" checked> לשייך ככה גם בעתיד כל הוצאה עם "<span id="rw">${esc(words)}</span>"</label>
     <label class="f">הערה</label><input class="in" id="note" value="${esc(t.note || '')}">
@@ -431,6 +478,8 @@ function openTx(txId) {
     };
     const d = $('#del', root);
     if (d) d.onclick = () => { update((st) => { const tx = st.transactions.find((x) => x.id === txId); tx.deleted = true; touch(tx); }); closeSheet(); toast('נמחק'); };
+    const cx = $('#txCancel', root);
+    if (cx) cx.onclick = () => { update((st) => { const tx = st.transactions.find((x) => x.id === txId); tx.excluded = true; tx.excludedWhy = 'תנועה זמנית שלא נקלטה סופית בעו"ש (בוטלה)'; touch(tx); }); closeSheet(); toast('לא נספר'); };
   });
 }
 
