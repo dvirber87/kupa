@@ -103,14 +103,13 @@ function home(s) {
 
     ${todayCard(s, streak)}
 
+    <button class="card bal-row" data-act="balances"><span>בעו"ש עכשיו</span><b class="${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</b><small>נכון ל-${fmtDate(chk.asOf)} ›</small></button>
+
     ${agendaBrief(s)}
 
     ${goalsCard(s)}
 
-    <div class="home-foot">
-      <button class="card hf" data-act="balances"><small>עו"ש</small><b class="${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</b><small>נכון ל-${fmtDate(chk.asOf)}</small></button>
-      <button class="card hf ${impAgo != null && impAgo > 7 ? 'hf-warn' : ''}" data-act="import"><small>⇪ ייבוא תנועות</small><b>לאומי + מקס</b><small>${impTxt}</small></button>
-    </div>
+    <button class="card imp-row ${impAgo != null && impAgo > 7 ? 'hf-warn' : ''}" data-act="import"><span>⇪ ייבוא תנועות – לאומי + מקס</span><small>${impTxt} ›</small></button>
   `;
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); act(b.dataset.act); }));
   view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
@@ -122,24 +121,21 @@ function home(s) {
 function goalsCard(s) {
   const list = goals.live(s);
   if (!list.length) return '';
-  const top = list.slice(0, 4);
-  const colors = ['var(--ok)', 'var(--gold)', '#8e7cc3', '#14b8a6'];
-  return `<section class="card goals-home">
-    <div class="row gh-h"><span class="muted small">המטרות שלנו – לפי סדר חשיבות</span><button class="link small" data-act="goals">הכול ›</button></div>
-    ${top.map((g, i) => {
+  const colors = ['var(--ok)', 'var(--gold)', '#8e7cc3'];
+  // שלוש החשובות, בעיגולי התקדמות; השם מקוצר ("רכב לפני הלידה" → "רכב")
+  const short = (n) => n.replace(/ לפני הלידה| ללידה| בחו"ל/g, '').replace(/^הכנה$/, 'לידה');
+  return `<div class="sec-h"><span>המטרות שלנו</span><button class="link" data-act="goals">הכול ›</button></div>
+    <section class="goal-rings">
+    ${list.slice(0, 3).map((g, i) => {
       const pct = Math.round(goals.progress(g) * 100);
       const st = goals.steps(g);
       const isMoney = !goals.isLife(g) && g.target > 0;
-      const sub = isMoney ? `${nis(g.saved || 0)} מתוך ${nis(g.target)}` : st.length ? `${st.filter((x) => x.done).length} מתוך ${st.length} צעדים` : 'עוד אין צעדים';
-      const nx = goals.nextOf(g);
-      return `<button class="gh-row" data-goal="${g.id}">
-        <span class="gh-n">${i + 1}</span>
-        <span class="gh-main"><span class="gh-t"><span>${g.icon || '🎯'} ${esc(g.name)}</span><b>${pct}%</b></span>
-          <span class="gh-bar"><span style="width:${pct}%;background:${colors[i % 4]}"></span></span>
-          <small>${esc(sub)}${nx ? ` · הבא: ${esc(nx.text)}` : ''}</small></span></button>`;
+      const sub = isMoney ? `${nis(g.saved || 0)} מתוך ${nis(g.target)}` : st.length ? `${st.filter((x) => x.done).length} מתוך ${st.length} צעדים` : 'בלי צעדים עדיין';
+      return `<button class="gr" data-goal="${g.id}">
+        <span class="gr-ring" style="--p:${pct};--c:${colors[i]}"><b>${pct ? pct + '%' : (g.icon || '🎯')}</b></span>
+        <span class="gr-n">${esc(short(g.name))}</span><small>${esc(sub)}</small></button>`;
     }).join('')}
-    ${list.length > 4 ? `<div class="src" style="margin-top:4px">ועוד ${list.length - 4} מטרות</div>` : ''}
-  </section>`;
+    </section>`;
 }
 
 /** כרטיס הכסף במסך הבית: הפנוי החודש (אחרי קבועות, הכרחיות לפי ממוצע וחיסכון) ומה אפשר היום. */
