@@ -858,3 +858,12 @@ button.ag-where { cursor: pointer; }
 .tc-why { margin-top: 8px; font-size: 12.5px; color: var(--ink3); }
 .today-min .pace-st { margin-top: 10px; padding-top: 10px; align-items: center; }
 
+
+/* מחכה לסיווג – שורה לכל הוצאה, ופרטים בחלון התנועה */
+.tc-wait-h { margin-top: 12px; font-size: 12.5px; color: var(--ink3); }
+.today .tc-wait { margin-top: 6px; }
+.tc-wait > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-wait b { color: var(--ink); font-weight: 600; }
+.tc-wait-a { color: var(--gold-t); white-space: nowrap; font-weight: 600; }
+.uc-info { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--fill); font-size: 13px; line-height: 1.6; color: var(--ink2); display: grid; gap: 6px; }
+
