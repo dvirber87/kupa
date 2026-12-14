@@ -151,20 +151,21 @@ function todayCard(s, streak) {
   const p = calc.monthPlan(s);
   const tone = p.status === 'good' ? 'ok' : p.status === 'close' ? 'mid' : 'low';
   const lastDay = p.daysLeft <= 1;
-  const st = { good: 'בקצב טוב', close: 'קצת מעל הקצב', fast: 'מהר מהקצב – כדאי להאט', over: 'הגמיש של החודש נגמר', short: 'ההכנסה לא מכסה את החודש' }[p.status];
+  const st = { good: 'בקצב טוב', close: 'קצת מהר מהתכנון', fast: 'מהר מהתכנון – כדאי להאט', over: 'הכסף לבילויים נגמר החודש', short: 'כדאי לחכות עם הוצאות שאינן הכרחיות' }[p.status];
   // השבוע: יחידה שזוג באמת מנהל – כמה נשאר לגמיש עד יום ראשון
   const w = calc.weekPlan(s, p);
-  const reset = w.resetsSunday ? 'מתאפס ביום ראשון' : 'עד סוף החודש';
+  const reset = w.resetsSunday ? 'שבוע חדש מתחיל ביום ראשון' : 'עד סוף החודש';
   const week = w.budget > 0
-    ? `<div class="today-day"><span class="td-pill">השבוע נשאר <b class="${w.left < 0 ? 'bad-t' : ''}">${w.left < 0 ? '−' : ''}${nis(Math.abs(w.left))}</b> מתוך ${nis(w.budget)}</span><span>${reset}</span></div>`
-    : `<div class="today-day"><span class="td-pill">השבוע יצא <b>${nis(Math.max(0, w.spent))}</b> על גמיש</span><span>${reset}</span></div>`;
-  const head = p.status === 'short' ? `<div class="today-v">₪0</div><div class="today-sub bad-t">חסרים ${nis(-p.free)} החודש</div>${week}`
+    ? `<div class="today-day"><span class="td-pill">לשבוע הזה נשארו <b class="${w.left < 0 ? 'bad-t' : ''}">${w.left < 0 ? '−' : ''}${nis(Math.abs(w.left))}</b> מתוך ${nis(w.budget)}</span><span>${reset}</span></div>`
+    : `<div class="today-day"><span class="td-pill">השבוע הוצאתם <b>${nis(Math.max(0, w.spent))}</b> על בילויים ופינוקים</span><span>${reset}</span></div>`;
+  const head = p.status === 'short' ? `<div class="today-v">₪0</div><div class="today-sub bad-t">חסרים ${nis(-p.free)} כדי לכסות את החשבונות, הסופר והחיסכון</div>${week}`
     : p.left > 0 ? `<div class="today-v">${money(p.left)}</div>${lastDay ? '<div class="today-day"><span class="td-pill">היום האחרון בחודש</span></div>' : week}`
-    : `<div class="today-v">₪0</div><div class="today-sub bad-t">חרגתם ב-${nis(-p.left)}</div>${week}`;
+    : `<div class="today-v">₪0</div><div class="today-sub bad-t">הוצאתם ${nis(-p.left)} יותר ממה שהיה פנוי</div>${week}`;
   return `<section class="card today today-min tone-${tone}" data-act="money" role="button">
-      <div class="today-k">גמיש החודש</div>
+      <div class="today-k">נשאר לבילויים ופינוקים החודש</div>
+      <div class="tc-what">בגדים, מתנות, אוכל בחוץ ופנאי – מה שנשאר אחרי החשבונות הקבועים, הסופר והדלק, והחיסכון</div>
       ${head}
-      <div class="tc-why">אחרי קבועות, הכרחיות וחיסכון · הפירוט במסך כסף ›</div>
+      <div class="tc-why">החשבון המלא במסך כסף ›</div>
       <div class="pace-st"><i class="${tone}"></i><span><b>${esc(st)}</b>${streak >= 2 && p.status === 'good' ? ` · ${streak} ימים ברצף` : ''}</span></div>
       ${p.uncat > 0 ? uncatRows(s) : ''}
     </section>`;
@@ -175,8 +176,8 @@ function uncatRows(s) {
   const ym = thisMonth();
   const list = s.transactions.filter((t) => !t.deleted && !t.excluded && t.cat === 'uncat' && t.amount < 0 && monthKey(t.date) === ym).sort((a, b) => a.amount - b.amount);
   if (!list.length) return '';
-  return `<div class="tc-wait-h">⏳ מחכה לסיווג – עוד לא נספר בגמיש</div>
-    ${list.slice(0, 3).map((t) => `<button class="tc-wait" data-tx="${t.id}"><span><b>${esc(t.desc)}</b> · ${fmtDate(t.date)}${t.pending ? ' · זמנית' : ''}</span><span class="tc-wait-a">${nis(-t.amount)} ›</span></button>`).join('')}
+  return `<div class="tc-wait-h">⏳ הוצאה בלי קטגוריה – נגיעה כדי לסווג</div>
+    ${list.slice(0, 3).map((t) => `<button class="tc-wait" data-tx="${t.id}"><span><b>${esc(t.desc)}</b> · ${fmtDate(t.date)}${t.pending ? ' · עוד לא סופית בבנק' : ''}</span><span class="tc-wait-a">${nis(-t.amount)} ›</span></button>`).join('')}
     ${list.length > 3 ? `<div class="src">ועוד ${list.length - 3}…</div>` : ''}`;
 }
 
@@ -393,8 +394,8 @@ function moneyView(s) {
 
     ${fold('ess', '🛒 הכרחיות – לפי ממוצע', essL, `${nis(sum(essL, (e) => e.budget - e.left))} מתוך ${nis(sum(essL, (e) => e.budget))}`, pctOf(essL),
       (essL.map(envRow).join('') || '<div class="muted small">אין נושאים מסומנים כהכרחיים</div>') + '<button class="link small" data-act="budget" style="margin-top:6px">עריכת התקציב ›</button>')}
-    ${fold('disc', '🎈 משתנות – מתוך הגמיש', discL, `${nis(discSpent)}${flex == null ? '' : flex > 0 ? ` מתוך ${nis(flex)}` : ' · אין גמיש החודש'}`, flex == null ? pctOf(discL) : flex > 0 ? discSpent / flex : (discSpent > 0 ? 2 : 0),
-      discL.map(envRow).join('') + '<div class="src" style="margin-top:6px">הסכום ליד כל נושא הוא קו מנחה. מה שקובע הוא הגמיש הכולל.</div>')}
+    ${fold('disc', '🎈 בילויים ופינוקים', discL, `${nis(discSpent)}${flex == null ? '' : flex > 0 ? ` מתוך ${nis(flex)}` : ' · אין כסף פנוי לזה החודש'}`, flex == null ? pctOf(discL) : flex > 0 ? discSpent / flex : (discSpent > 0 ? 2 : 0),
+      discL.map(envRow).join('') + '<div class="src" style="margin-top:6px">הסכום ליד כל נושא הוא קו מנחה. מה שקובע הוא הסכום הכולל שנשאר לבילויים ופינוקים.</div>')}
     ${fold('fixed', '📌 תשלומים קבועים', fixed, `שולמו ${nis(sum(fixed, (f) => f.paid))} מתוך ${nis(sum(fixed, (f) => f.expected))}`, sum(fixed, (f) => f.expected) ? sum(fixed, (f) => f.paid) / sum(fixed, (f) => f.expected) : 0,
       fixed.map((f) => `<div class="item" data-cat="${f.cat.id}"><span class="ic">${f.cat.icon}</span><div class="main"><div class="t">${esc(f.cat.name)}</div><div class="s">צפוי ${money(f.expected)}${f.cat.until ? ` · עד ${monthName(f.cat.until, true)}` : ''}</div></div>
         <span class="amt ${f.paid >= f.expected * 0.95 ? 'ok-t' : 'muted'}">${f.paid ? money(f.paid) : 'טרם'}</span></div>`).join(''), true)}
@@ -424,7 +425,7 @@ function planCard(s) {
       ${ln('− קבועות', money(p.fixed), '', esc(p.fixedLines.slice(0, 3).map((x) => x[0]).join(', ')))}
       ${ln('− הכרחיות', money(p.essentials), '', p.avgMonths.length ? `ממוצע ${p.avgMonths.length} חודשים` : 'לפי התקציב')}
       ${ln('− חיסכון', money(p.saving), '', esc(p.savingLines.map((x) => x[0]).join(', ') || 'לא הוגדר יעד'))}
-      ${ln('= פנוי למשתנות', money(p.free), `pl-free ${p.free < 0 ? 'bad-t' : ''}`)}
+      ${ln('= נשאר לבילויים ופינוקים', money(p.free), `pl-free ${p.free < 0 ? 'bad-t' : ''}`)}
       <div class="pl-day">${p.free > 0 ? `${p.left > 0 ? `נשאר ${nis(p.left)} · אפשר <b>${nis(p.perDay)}</b> ליום (${p.daysLeft} ימים)` : 'הפנוי של החודש נגמר'}` : `חסרים ${nis(-p.free)} – יוצאים מהחיסכון לחירום`}</div>
       ${p.essOver ? `<div class="src">ההכרחיות עברו את הממוצע ב-${nis(p.essOver)}, וזה ירד מהפנוי.</div>` : ''}
       <div class="src">${p.free > 0 && p.left > 0 ? `כל שקל שלא יוצא על משתנות נשאר כחיסכון נוסף בסוף החודש.` : ''}</div>
