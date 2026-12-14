@@ -204,6 +204,21 @@ export async function prepareImport(state, files) {
     const old = pend.find((t) => !supersede.includes(t.id) && t.amount === r.amount && t.desc.split(' · ')[0] === r.desc.split(' · ')[0] && gap(t) >= 0 && gap(t) <= 5);
     if (old) { supersede.push(old.id); r.cat = old.cat; if (old.excluded) { r.excluded = true; r.excludedWhy = old.excludedWhy; } }
   }
+  // "תנועת היום" שנעלמה: הקובץ החדש מכסה את התאריך שלה ועוד לפחות 3 ימים אחריו, ואין בו לא אותה שורה ולא גרסה סופית
+  // (אותו סכום ותיאור, עד 5 ימים אחרי) – כנראה הרשאה שבוטלה. לא מוחקים; מוציאים מהספירה, ואפשר להחזיר.
+  const cancelled = [];
+  const lrows = rows.filter((r) => r.source === 'leumi');
+  if (lrows.length) {
+    const from = lrows.reduce((a, r) => (r.date < a ? r.date : a), lrows[0].date);
+    const to = lrows.reduce((a, r) => (r.date > a ? r.date : a), lrows[0].date);
+    const inFile = new Set(lrows.map((r) => r.id));
+    for (const t of pend.filter((x) => !x.excluded && !supersede.includes(x.id) && !inFile.has(x.id))) {
+      if (t.date < from || (new Date(to) - new Date(t.date)) / 86400000 < 3) continue;
+      const gap = (r) => (new Date(r.date) - new Date(t.date)) / 86400000;
+      const final = lrows.some((r) => r.amount === t.amount && r.desc.split(' · ')[0] === t.desc.split(' · ')[0] && gap(r) >= 0 && gap(r) <= 5);
+      if (!final) cancelled.push(t.id);
+    }
+  }
   const dup = rows.length - fresh.length;
 
   // דביט: עסקה שמופיעה גם בעו"ש וגם במקס נספרת פעם אחת (מסירים מצד מקס)
@@ -248,7 +263,7 @@ export async function prepareImport(state, files) {
     latestBalance = { amount: pick.balance, date: day };
   }
   const uncat = fresh.filter((r) => r.cat === 'uncat' && !r.excluded);
-  return { rows, fresh, dup, report, checks, debitMatched, debitUnmatched, latestBalance, cardLabels, uncat, excludeExisting, supersede };
+  return { rows, fresh, dup, report, checks, debitMatched, debitUnmatched, latestBalance, cardLabels, uncat, excludeExisting, supersede, cancelled };
 }
 
 /** בדיקות אמינות: רציפות יתרות בעו"ש, וחיובי כרטיס מול פירוט מקס. */

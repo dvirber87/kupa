@@ -593,6 +593,7 @@ function showImportReport(root, p) {
         <div>דביט שנספר פעם אחת (הוסר מצד מקס): ${p.debitMatched}${p.debitUnmatched ? ` · דביט בלי התאמה בעו"ש: ${p.debitUnmatched}` : ''}</div>
         ${lines.map((l) => `<div class="${l.ok ? 'ok-t' : 'bad-t'}">${l.ok ? '✓' : '✗'} ${esc(l.t)}</div>`).join('') || '<div class="muted">בדיקות יתרה/כרטיס ירוצו כשיש עמודת יתרה וקובץ מקס.</div>'}
         <div>לא מסווגות: ${p.uncat.length}</div>
+        ${p.cancelled && p.cancelled.length ? `<div>תנועות היום שבוטלו (יוצאו מהספירה): ${p.cancelled.length}</div>` : ''}
         ${p.latestBalance ? `<div>יתרת עו"ש אחרונה: <b>${money(p.latestBalance.amount, { cents: true })}</b> (${fmtDate(p.latestBalance.date)})</div>` : ''}
       </div>
       ${critical ? '<div class="alert bad" style="margin-top:10px"><span class="ai">✗</span><span>בדיקת אמינות נכשלה. אפשר לשמור, אבל המספרים יסומנו "לא מאומת" עד שנמצא את הפער (בדרך כלל: קובץ מקס לא מכסה את כל התקופה).</span></div>' : ''}
@@ -609,6 +610,7 @@ function showImportReport(root, p) {
       }
       for (const id of p.supersede || []) { const t = st.transactions.find((x) => x.id === id); if (t) { t.deleted = true; t.note = 'הוחלף בגרסה הסופית מהבנק'; touch(t); } }
       for (const id of p.excludeExisting || []) { const t = st.transactions.find((x) => x.id === id); if (t) { t.excluded = true; t.excludedWhy = 'דביט – הפירוט נמצא במקס'; touch(t); } }
+      for (const id of p.cancelled || []) { const t = st.transactions.find((x) => x.id === id); if (t && !t.excluded) { t.excluded = true; t.excludedWhy = 'תנועת היום שלא הופיעה בקובץ מאוחר יותר – כנראה הרשאה שבוטלה'; touch(t); } }
       st.settings.cardLabels = p.cardLabels; touch(st.settings);
       if (p.latestBalance && p.latestBalance.date >= st.accounts.checking.asOf) {
         Object.assign(st.accounts.checking, { balance: p.latestBalance.amount, asOf: p.latestBalance.date, note: 'מהייבוא' }); touch(st.accounts.checking);
