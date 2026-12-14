@@ -881,3 +881,14 @@ details.fold > summary::-webkit-details-marker { display: none; }
 details.fold[open] .fold-ch { transform: rotate(-90deg); }
 .fold-bar { grid-column: 1 / -1; margin: 4px 0 0; }
 .fold-b { padding: 0 16px 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+/* הוספה מהירה ללוז – משפט אחד */
+.qa-in { font-size: 18px; padding: 14px; }
+.qa-empty { margin-top: 10px; font-size: 13px; color: var(--ink3); }
+.qa-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.qa-chip { border: 0; border-radius: 999px; padding: 6px 11px; font: inherit; font-size: 13px; background: var(--fill); color: var(--ink3); cursor: pointer; }
+.qa-chip.on { background: color-mix(in srgb, var(--gold) 16%, transparent); color: var(--ink); }
+.qa-card { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.qa-card i { width: 9px; height: 9px; border-radius: 50%; background: var(--pc, var(--gold)); flex: none; }
+.qa-card span { flex: 1; min-width: 0; }
+.qa-card small { color: var(--ink3); font-size: 12px; white-space: nowrap; }
+
