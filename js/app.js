@@ -1342,9 +1342,26 @@ const goalSub = (g) => {
   return g.target ? `${money(g.saved)} מתוך ${money(g.target)}` : 'חסר סכום יעד';
 };
 
+/** שורת "הדרך" של מטרה: האם התחזית מאפשרת אותה במועד, בלי לרדת מתחת לקו האדום. */
+function roadLine(r) {
+  if (!r) return '';
+  const m = (ym) => monthName(ym, true);
+  const t = {
+    ok: () => `<span class="ok-t">✓ מתאפשר ב${m(r.ym)}</span> – גם אחרי המטרות שלפניה, החיסכון לחירום לא יורד מתחת לקו האדום`,
+    later: () => `<span class="warn-t">⏳ ב${m(r.due)} חסר; אפשר ב${m(r.ym)}</span>`,
+    short: () => `<span class="bad-t">✗ ב${m(r.ym)} אפשר עד ${nis(r.room)}</span> – חסרים ${nis(r.gap)}. אפשר להקטין, לדחות או להוסיף הכנסה`,
+    undefined: () => '❔ עוד אין סכום – <b>לדייק בשאלות ›</b>',
+    paused: () => '⏸ מוקפא – בלי הפקדות עד שהמטרות שלפניו מכוסות',
+  }[r.status]();
+  return `<div class="small goal-road">${t}</div>`;
+}
+
 function goalsView(s) {
   const list = goals.live(s);
+  const road = calc.goalRoad(s);
+  const byId = Object.fromEntries(road.list.map((r) => [r.g.id, r]));
   view.innerHTML = `${futSeg()}
+    <div class="road-h">המטרות יוצאות מהחיסכון לחירום (${money(s.accounts.cushion.balance)}), לפי סדר העדיפות, בלי לרדת מתחת לקו האדום (${money(road.floor)}).</div>
     ${list.map((g, i) => {
       const p = Math.round(goals.progress(g) * 100);
       const nx = goals.nextOf(g);
@@ -1352,7 +1369,7 @@ function goalsView(s) {
         <div class="ring" style="--p:${p}"><div>${g.icon || '🎯'}</div></div>
         <div class="goal-main"><div class="goal-t">${esc(g.name)}</div>
           <div class="muted small">${goalSub(g)}${g.due ? ' · עד ' + monthName(g.due) : ''}</div>
-          ${goals.monthlyNeed(g, thisMonth()) ? `<div class="small goal-need">צריך ${nis(goals.monthlyNeed(g, thisMonth()))} בחודש כדי להגיע בזמן${goals.inMonth(g, thisMonth()) ? ` · <span class="ok-t">החודש +${nis(goals.inMonth(g, thisMonth()))}</span>` : ''}</div>` : ''}
+          ${goals.isLife(g) ? '' : roadLine(byId[g.id])}
           ${nx ? `<div class="goal-next">הבא: ${esc(nx.text)}${nx.date ? ' · ' + fmtDate(nx.date) : ''}</div>` : ''}
           <div class="goal-tags"><span class="tag">${goals.isLife(g) ? 'חיים' : 'כסף'}</span><span class="tag">${esc(g.owner || ag.BOTH)}</span><b>${p}%</b></div></div>
         <div class="goal-move"><button data-up="${g.id}" ${i === 0 ? 'disabled' : ''} aria-label="להעלות בעדיפות">▲</button><button data-down="${g.id}" ${i === list.length - 1 ? 'disabled' : ''} aria-label="להוריד בעדיפות">▼</button></div>
@@ -1360,9 +1377,9 @@ function goalsView(s) {
     }).join('') || '<div class="empty">עוד אין מטרות.</div>'}
     ${goals.openMoney(s).length ? '<button class="btn block" id="gDep" style="margin-top:6px">₪ הפקדה למטרות – לפי סדר החשיבות</button>' : ''}
     <button class="btn ghost block" id="gAdd" style="margin-top:6px">+ מטרה חדשה</button>
-    <p class="src">הסדר כאן הוא סדר העדיפות (▲▼). מטרת כסף מתקדמת לפי מה שכבר בצד, ומטרת חיים לפי הצעדים שסומנו. צעד עם תאריך מופיע גם בלוז.</p>`;
+    <p class="src">הסדר כאן הוא סדר העדיפות (▲▼): מטרה עליונה מקבלת את הכסף ראשונה. הבדיקה לפי התחזית – הכנסות, קבועות, הוצאות שוטפות ולידה.</p>`;
   bindFutSeg();
-  view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
+  view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => (byId[b.dataset.goal]?.status === 'undefined' ? openGoalWizard(b.dataset.goal) : openGoal(b.dataset.goal))));
   view.querySelectorAll('[data-up],[data-down]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); moveGoal(b.dataset.up || b.dataset.down, b.dataset.up ? -1 : 1); }));
   $('#gAdd').onclick = () => openGoalEdit(null);
   if ($('#gDep')) $('#gDep').onclick = () => openGoalDeposit();
@@ -1428,7 +1445,10 @@ function openGoal(id) {
   const p = Math.round(goals.progress(g) * 100);
   openSheet(`<div class="goal-head"><div class="ring" style="--p:${p}"><div>${g.icon || '🎯'}</div></div><div><h3 style="margin:0">${esc(g.name)}</h3>
       <div class="muted small">${goals.isLife(g) ? 'מטרת חיים' : 'מטרת כסף'} · ${esc(g.owner || ag.BOTH)}${g.due ? ' · עד ' + monthName(g.due) : ''} · ${p}%</div></div></div>
-    ${!goals.isLife(g) ? `<div class="muted" style="margin:10px 0">${g.target ? `${money(g.saved)} מתוך ${money(g.target)} · חסר ${money(Math.max(0, g.target - g.saved))}` : 'חסר סכום יעד – אפשר להוסיף בעריכה'}</div>` : ''}
+    ${!goals.isLife(g) ? `<div class="muted" style="margin:10px 0 4px">${g.target ? `${money(g.saved)} מתוך ${money(g.target)} · חסר ${money(Math.max(0, g.target - g.saved))}` : 'עוד אין סכום יעד'}</div>
+      ${((r) => (r && r.status !== 'undefined' ? roadLine(r) : ''))(calc.goalRoad(getState()).list.find((r) => r.g.id === id))}
+      ${g.plan?.items?.length ? `<section class="card plan gw-sum">${g.plan.items.filter((x) => !x.have && x.amount).map((x) => `<div class="pl-row"><span>${esc(x.name)}</span><b>${money(x.amount * 100)}</b></div>`).join('')}</section>` : ''}
+      <button class="btn ${g.target ? 'ghost' : ''} block" id="gWiz" style="margin:8px 0">🧭 ${g.plan ? 'לעדכן את הפירוט' : 'לדייק בשאלות'}</button>` : ''}
     ${g.note ? `<p class="src">${esc(g.note)}</p>` : ''}
     <div class="section-title">צעדים</div>
     <section class="card steps">${list.map((x) => `<div class="step-row ${x.done ? 'done' : ''}">
@@ -1449,6 +1469,63 @@ function openGoal(id) {
     };
     $('#stT', root).onkeydown = (e) => { if (e.key === 'Enter') $('#stA', root).click(); };
     $('#gEd', root).onclick = () => openGoalEdit(id);
+    if ($('#gWiz', root)) $('#gWiz', root).onclick = () => openGoalWizard(id);
+  });
+}
+
+/** דיוק מטרה בשאלות מנחות: התשובות → פירוט → סכום יעד. נשמר רק בלחיצה על "שמירה". */
+function openGoalWizard(id) {
+  const g = getState().goals.find((x) => x.id === id);
+  if (!g) return;
+  const type = goals.wizardType(g);
+  const W = goals.WIZ[type];
+  const prev = g.plan && g.plan.type === type ? g.plan : null;
+  const ans = W.fields ? Object.fromEntries(W.fields.map((f) => [f.k, prev?.answers?.[f.k] ?? f.def])) : null;
+  let items = W.list ? (prev?.items || W.list.map(([name, amount]) => ({ name, amount, have: false }))).map((x) => ({ ...x })) : null;
+  const n = (v) => Math.max(0, Number(String(v).replace(/[^\d.]/g, '')) || 0);
+  const compute = () => (W.fields ? W.items(ans).map(([name, amount]) => ({ name, amount, have: false })) : items);
+  const total = () => Math.max(0, Math.round(sum(compute().filter((x) => !x.have), (x) => x.amount)));
+  const drawList = (root) => {
+    $('#gwList', root).innerHTML = items.map((x, i) => `<div class="gw-it ${x.have ? 'have' : ''}">
+      <input class="in gw-n" data-n="${i}" value="${esc(x.name)}" aria-label="פריט">
+      <input class="in gw-a" data-a="${i}" inputmode="numeric" value="${x.amount}" aria-label="סכום">
+      <button class="gw-h" data-h="${i}" aria-pressed="${x.have}">${x.have ? 'יש ✓' : 'יש?'}</button></div>`).join('') + '<button class="link small" id="gwAdd">+ פריט</button>';
+    root.querySelectorAll('[data-n]').forEach((el) => (el.oninput = () => { items[el.dataset.n].name = el.value; }));
+    root.querySelectorAll('[data-a]').forEach((el) => (el.oninput = () => { items[el.dataset.a].amount = n(el.value); paint(root); }));
+    root.querySelectorAll('[data-h]').forEach((b) => (b.onclick = () => { items[b.dataset.h].have = !items[b.dataset.h].have; drawList(root); paint(root); }));
+    $('#gwAdd', root).onclick = () => { items.push({ name: '', amount: 0, have: false }); drawList(root); paint(root); };
+  };
+  const paint = (root) => {
+    const lines = compute().filter((x) => !x.have && x.amount);
+    $('#gwTot', root).innerHTML = (W.fields ? lines.map((x) => `<div class="pl-row"><span>${esc(x.name)}</span><b>${money(x.amount * 100)}</b></div>`).join('') : '')
+      + `<div class="pl-row pl-free"><span>היעד</span><b>${money(total() * 100)}</b></div>`;
+  };
+  openSheet(`<h3>${g.icon || '🎯'} ${esc(g.name)}</h3>
+    <p class="src" style="margin-top:-4px">${esc(W.intro)}</p>
+    ${W.fields ? W.fields.map((f) => `<label class="f">${esc(f.q)}</label>
+      <div class="gw-q"><input class="in" data-k="${f.k}" inputmode="numeric" value="${ans[f.k]}"><span>${f.unit || '₪'}</span></div>
+      ${f.hint ? `<div class="gw-hint">${esc(f.hint)}</div>` : ''}`).join('') : '<div id="gwList"></div>'}
+    <label class="f">עד מתי?</label><input class="in" id="gwDue" type="month" value="${g.due || ''}">
+    ${W.dueHint ? `<div class="gw-hint">${esc(W.dueHint)}</div>` : ''}
+    <section class="card plan" id="gwTot" style="margin:14px 0 10px"></section>
+    <button class="btn block" id="gwSave">שמירה</button>
+    <p class="src">הסכומים הם הערכה שלכם – אפשר לחזור ולעדכן בכל רגע. אחרי השמירה מסך המטרות בודק אם התחזית מאפשרת את המטרה בזמן.</p>`, (root) => {
+    root.querySelectorAll('[data-k]').forEach((el) => (el.oninput = () => { ans[el.dataset.k] = n(el.value); paint(root); }));
+    if (items) drawList(root);
+    paint(root);
+    $('#gwSave', root).onclick = () => {
+      const due = $('#gwDue', root).value;
+      update((st) => {
+        const x = st.goals.find((y) => y.id === id);
+        x.target = total() * 100;
+        if (due) x.due = due;
+        x.kind = 'money';
+        x.plan = { type, answers: ans, items: compute().map((it) => ({ name: it.name.trim(), amount: Math.round(it.amount), have: !!it.have })).filter((it) => it.name), at: now(), by: config.me };
+        touch(x);
+      });
+      toast('היעד עודכן');
+      openGoal(id);
+    };
   });
 }
 

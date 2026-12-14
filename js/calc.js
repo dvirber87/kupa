@@ -139,6 +139,44 @@ export function forecast(s, over = {}) {
 }
 
 /** שורות ההכנסה וההוצאה הצפויות לחודש אחד (משמש גם את התחזית וגם את התקציב של החודש הנוכחי). */
+/* ---------- מטרות בתחזית ---------- */
+export const GOAL_LINE = 'מטרה: ';
+/** מטרות כסף פעילות עם יעד ומועד (לא מוקפאות): כל אחת = הוצאה בחודש היעד. מועד שעבר → החודש הבא. */
+export function goalLines(s) {
+  const first = addMonths(thisMonth(), 1);
+  return (s.goals || []).filter((g) => !g.deleted && g.kind !== 'life' && !g.paused && g.target > 0 && g.due && (g.saved || 0) < g.target + 1)
+    .map((g) => ({ id: g.id, name: g.name, ym: g.due < first ? first : g.due, amount: g.target }));
+}
+
+/**
+ * הדרך למטרות: לפי סדר העדיפות, לכל מטרה – האם התחזית מאפשרת אותה במועד בלי לרדת מתחת לקו האדום.
+ * אם לא – מתי כן אפשר, או כמה אפשר במועד. מטרה שאושרה "תופסת" את הכסף לפני המטרות שאחריה.
+ */
+export function goalRoad(s) {
+  const floor = s.settings.floor || 0;
+  const first = addMonths(thisMonth(), 1);
+  const list = (s.goals || []).filter((g) => !g.deleted && g.kind !== 'life').sort((a, b) => (a.priority || 99) - (b.priority || 99));
+  const taken = [];
+  const room = (fromYm) => { // כמה אפשר להוציא בחודש fromYm בלי שהחיסכון ירד מתחת לקו האדום מאז ועד סוף התחזית
+    const fc = forecast(s, { goalLines: taken });
+    const after = fc.months.filter((m) => m.ym >= fromYm);
+    return { room: after.length ? Math.min(...after.map((m) => m.cushion)) - floor : 0, months: fc.months };
+  };
+  const out = [];
+  for (const g of list) {
+    if (g.paused) { out.push({ g, status: 'paused' }); continue; }
+    if (!(g.target > 0)) { out.push({ g, status: 'undefined' }); continue; }
+    const due = !g.due || g.due < first ? first : g.due;
+    const r = room(due);
+    if (r.room >= g.target) { taken.push({ id: g.id, name: g.name, ym: due, amount: g.target }); out.push({ g, status: 'ok', ym: due, room: r.room }); continue; }
+    let later = null;
+    for (const m of r.months.filter((x) => x.ym > due).map((x) => x.ym)) { if (room(m).room >= g.target) { later = m; break; } }
+    if (later) { taken.push({ id: g.id, name: g.name, ym: later, amount: g.target }); out.push({ g, status: 'later', ym: later, due, room: Math.max(0, r.room) }); }
+    else out.push({ g, status: 'short', ym: due, room: Math.max(0, r.room), gap: g.target - Math.max(0, r.room) });
+  }
+  return { floor, list: out };
+}
+
 export function monthLines(s, sc, ym, { mat = maternityEstimate(s, sc), variable = variableBudget(s), over = {} } = {}) {
   const birth = birthMonth(s);
   const end = horizonEnd(s);
@@ -167,8 +205,13 @@ export function monthLines(s, sc, ym, { mat = maternityEstimate(s, sc), variable
     if (sc.peresMonthly && ym >= sc.peresStart && ym < addMonths(sc.peresStart, 13)) exp.push(['שכר לימוד', sc.peresMonthly]);
     if (sc.peresOneTime && ym === sc.peresStart) exp.push(['שכר לימוד חד-פעמי', sc.peresOneTime]);
     if (sc.carInsurance && ym === sc.carInsuranceMonth) exp.push(['חידוש ביטוח רכב', sc.carInsurance]);
-    if (ym === sc.carMonth && sc.carExtra) exp.push(['רכב (תוספת על הישן)', sc.carExtra]);
-    if (birth && sc.birthPrep && (ym === addMonths(birth, -1) || ym === birth)) exp.push(['הכנה ללידה', Math.round(sc.birthPrep / 2)]);
+    // מטרות כסף עם יעד: הכסף יוצא בחודש היעד. רכב והכנה ללידה – לפי המטרה (אם יש לה יעד) במקום ההערכה הישנה בתרחיש.
+    const all = goalLines(s);
+    const gl = over.goalLines || all;
+    const covered = (re) => all.some((g) => re.test(g.name));
+    if (ym === sc.carMonth && sc.carExtra && !covered(/רכב/)) exp.push(['רכב (תוספת על הישן)', sc.carExtra]);
+    if (birth && sc.birthPrep && !covered(/לידה/) && (ym === addMonths(birth, -1) || ym === birth)) exp.push(['הכנה ללידה', Math.round(sc.birthPrep / 2)]);
+    for (const g of gl) if (g.ym === ym) exp.push([GOAL_LINE + g.name, g.amount]);
     if (birth && sc.babyMonthly && ym >= addMonths(birth, 1)) exp.push(['תינוק', sc.babyMonthly]);
     if (over.extra && over.extra[ym]) exp.push(['הוצאה שנבדקת', over.extra[ym]]);
     return { inc, exp };
@@ -189,7 +232,8 @@ export function monthPlan(s, ym = thisMonth()) {
   const SAVE = 'הפקדה לתיק ההשקעות';
   // הכנסה: הצפוי מהתחזית, או מה שכבר נכנס בפועל החודש אם הוא גבוה יותר (מילואים, הכנסות לא צפויות)
   const income = Math.max(sum(inc, (x) => x[1]), ms.income);
-  const fixedLines = exp.filter((x) => x[0] !== 'הוצאות שוטפות' && x[0] !== SAVE && x[1]);
+  // מטרות לא נכנסות לתקציב החודשי (הן יוצאות מהחיסכון בחודש היעד, ומוצגות במסך המטרות)
+  const fixedLines = exp.filter((x) => x[0] !== 'הוצאות שוטפות' && x[0] !== SAVE && !x[0].startsWith(GOAL_LINE) && x[1]);
   const fixed = sum(fixedLines, (x) => x[1]);
   const vcats = s.categories.filter((c) => !c.deleted && c.group === 'variable');
   const row = (c) => ({ cat: c, budget: budgetOf(c, avgs), avg: avgs.byCat[c.id] || 0, spent: ms.byCat[c.id] || 0 });
