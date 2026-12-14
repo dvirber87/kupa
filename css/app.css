@@ -843,3 +843,12 @@ button.ag-where { cursor: pointer; }
 .tc-rows b { font-weight: 600; color: var(--ink); direction: ltr; unicode-bidi: plaintext; }
 .tc-rows .tc-sum { margin-top: 4px; padding-top: 9px; border-top: 1px solid var(--line); font-weight: 700; color: var(--ink); }
 .tc-rows .tc-sum b { color: var(--bad); font-weight: 700; }
+/* כרטיס "גמיש החודש": שורת משנה, הערת השוואה, שורת "מחכה לסיווג" */
+.today-sub { font-size: 14px; font-weight: 600; margin: -2px 0 10px; }
+.today .tc-rows { margin-top: 6px; }
+.today .tc-rows > div > span { padding-inline-end: 10px; }
+.today .ess-l { margin-top: 10px; }
+.tc-note { margin-top: 10px; font-size: 12.5px; line-height: 1.5; color: var(--ink2); }
+.tc-wait { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 10px; padding: 9px 12px; border: 0; border-radius: 10px; background: var(--fill); color: var(--ink2); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
+.tc-wait small { color: var(--gold-t); font-size: 12.5px; white-space: nowrap; }
+.today .tc-rows .tc-sum b:not(.bad-t) { color: var(--ink); }
