@@ -892,3 +892,5 @@ details.fold[open] .fold-ch { transform: rotate(-90deg); }
 .qa-card span { flex: 1; min-width: 0; }
 .qa-card small { color: var(--ink3); font-size: 12px; white-space: nowrap; }
 
+
+.tc-what { font-size: 12.5px; line-height: 1.45; color: var(--ink2); margin: -2px 0 8px; }
