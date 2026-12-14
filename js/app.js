@@ -154,19 +154,17 @@ function todayCard(s, streak) {
   const st = { good: 'בקצב טוב', close: 'קצת מהר מהתכנון', fast: 'מהר מהתכנון – כדאי להאט', over: 'הכסף לבילויים נגמר החודש', short: 'כדאי לחכות עם הוצאות שאינן הכרחיות' }[p.status];
   // השבוע: יחידה שזוג באמת מנהל – כמה נשאר לגמיש עד יום ראשון
   const w = calc.weekPlan(s, p);
-  const reset = w.resetsSunday ? 'שבוע חדש מתחיל ביום ראשון' : 'עד סוף החודש';
   const week = w.budget > 0
-    ? `<div class="today-day"><span class="td-pill">לשבוע הזה נשארו <b class="${w.left < 0 ? 'bad-t' : ''}">${w.left < 0 ? '−' : ''}${nis(Math.abs(w.left))}</b> מתוך ${nis(w.budget)}</span><span>${reset}</span></div>`
-    : `<div class="today-day"><span class="td-pill">השבוע הוצאתם <b>${nis(Math.max(0, w.spent))}</b> על בילויים ופינוקים</span><span>${reset}</span></div>`;
+    ? `<div class="today-day"><span class="td-pill">לשבוע הזה נשארו <b class="${w.left < 0 ? 'bad-t' : ''}">${w.left < 0 ? '−' : ''}${nis(Math.abs(w.left))}</b> מתוך ${nis(w.budget)}</span></div>`
+    : `<div class="today-day"><span class="td-pill">השבוע הוצאתם <b>${nis(Math.max(0, w.spent))}</b> על בילויים ופינוקים</span></div>`;
   const head = p.status === 'short' ? `<div class="today-v">₪0</div><div class="today-sub bad-t">חסרים ${nis(-p.free)} כדי לכסות את החשבונות, הסופר והחיסכון</div>${week}`
     : p.left > 0 ? `<div class="today-v">${money(p.left)}</div>${lastDay ? '<div class="today-day"><span class="td-pill">היום האחרון בחודש</span></div>' : week}`
     : `<div class="today-v">₪0</div><div class="today-sub bad-t">הוצאתם ${nis(-p.left)} יותר ממה שהיה פנוי</div>${week}`;
   return `<section class="card today today-min tone-${tone}" data-act="money" role="button">
       <div class="today-k">נשאר לבילויים ופינוקים החודש</div>
-      <div class="tc-what">בגדים, מתנות, אוכל בחוץ ופנאי – מה שנשאר אחרי החשבונות הקבועים, הסופר והדלק, והחיסכון</div>
+      <div class="tc-what">בגדים, מתנות, אוכל בחוץ ופנאי – אחרי שכל השאר מכוסה</div>
       ${head}
-      <div class="tc-why">החשבון המלא במסך כסף ›</div>
-      <div class="pace-st"><i class="${tone}"></i><span><b>${esc(st)}</b>${streak >= 2 && p.status === 'good' ? ` · ${streak} ימים ברצף` : ''}</span></div>
+      ${['short', 'over'].includes(p.status) ? '' : `<div class="pace-st"><i class="${tone}"></i><span><b>${esc(st)}</b>${streak >= 2 && p.status === 'good' ? ` · ${streak} ימים ברצף` : ''}</span></div>`}
       ${p.uncat > 0 ? uncatRows(s) : ''}
     </section>`;
 }
@@ -176,8 +174,7 @@ function uncatRows(s) {
   const ym = thisMonth();
   const list = s.transactions.filter((t) => !t.deleted && !t.excluded && t.cat === 'uncat' && t.amount < 0 && monthKey(t.date) === ym).sort((a, b) => a.amount - b.amount);
   if (!list.length) return '';
-  return `<div class="tc-wait-h">⏳ הוצאה בלי קטגוריה – נגיעה כדי לסווג</div>
-    ${list.slice(0, 3).map((t) => `<button class="tc-wait" data-tx="${t.id}"><span><b>${esc(t.desc)}</b> · ${fmtDate(t.date)}${t.pending ? ' · עוד לא סופית בבנק' : ''}</span><span class="tc-wait-a">${nis(-t.amount)} ›</span></button>`).join('')}
+  return `${list.slice(0, 3).map((t) => `<button class="tc-wait" data-tx="${t.id}"><span>⏳ לסווג: <b>${esc(t.desc)}</b> · ${fmtDate(t.date)}${t.pending ? ' · זמנית' : ''}</span><span class="tc-wait-a">${nis(-t.amount)} ›</span></button>`).join('')}
     ${list.length > 3 ? `<div class="src">ועוד ${list.length - 3}…</div>` : ''}`;
 }
 
@@ -436,7 +433,7 @@ function planCard(s) {
 /** בדיקת תקינות הנתונים – שורה אחת במסך כסף, ונפתחת לרשימה עם תיקון בנגיעה. */
 function healthRow(s) {
   const list = calc.healthCheck(s);
-  if (!list.length) return `<div class="hc-ok">✓ הנתונים נבדקו – לא נמצאו כפילויות או תנועות בחודש הלא נכון</div>`;
+  if (!list.length) return '';
   return `<button class="card hc-row" data-act="health"><span>🩺 ${list.length === 1 ? 'דבר אחד' : list.length + ' דברים'} בנתונים כנראה לא מדויקים</span><small>בדיקה ותיקון ›</small></button>`;
 }
 
