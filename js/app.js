@@ -88,71 +88,58 @@ function home(s) {
     $('#joinText').oninput = (e) => { if (/#(join|j)=/.test(e.target.value)) joinFrom(e.target.value); };
     return;
   }
-  // מסך הבית: קודם מה טוב ומה אפשר היום, אחר כך הצנצנות, מיקוד אחד לשבוע וצעד אחד. בלי אזעקות.
-  const tp = calc.todayPicture(s);
-  const pace = calc.monthPace(s);
+  // מסך הבית – 3 דברים בלבד: כמה פנוי (והיום), מה בלוז היום, והמטרות לפי סדר החשיבות.
+  // רשימת הקניות: כפתור קבוע ליד הברכה. עו"ש וייבוא: שורה קטנה בתחתית.
   const streak = calc.streakDays(s);
-  const focus = calc.weeklyFocus(s);
-  const jars = calc.jars(s);
-  const tips = calc.advice(s);
-  const next = tips[0];
   const chk = s.accounts.checking;
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'בוקר טוב' : hour < 18 ? 'צהריים טובים' : 'ערב טוב';
-  const spentPct = pace.env.budget ? Math.min(100, Math.round((pace.env.spent / pace.env.budget) * 100)) : 0;
-  const dayPct = Math.round((pace.day / pace.dim) * 100);
-  const paceTxt = { good: 'בקצב טוב החודש', close: 'קצת מעל הקצב – כדאי להאט מעט', fast: 'מהר מהקצב – כדאי לעצור קניות לא הכרחיות', over: 'התקציב השוטף לחודש נגמר' }[pace.status];
-  const tone = pace.status === 'good' ? 'ok' : pace.status === 'close' ? 'mid' : 'low';
-  const others = Math.min(4, tips.length - 1);
-  const ns = goals.nextStep(s);
-  // על מה "השוטף": שלושת הנושאים הגדולים בתקציב המשתנה, בשפה פשוטה ("סופר ומזון" → "סופר")
-  const shotef = s.categories.filter((c) => !c.deleted && c.group === 'variable' && c.budget > 0).sort((a, b) => b.budget - a.budget).slice(0, 3).map((c) => c.name.split(/ ו| –/)[0]);
-  const perDay = pace.env.left > 0 && tp.daysLeft > 1;
-  const ringColors = ['var(--ok)', 'var(--gold)', '#8e7cc3'];
+  const lastImp = (s.imports || []).filter((i) => !i.deleted).map((i) => i.date).sort().pop();
+  const impAgo = lastImp ? -daysUntil(lastImp) : null;
+  const impTxt = impAgo == null ? 'עוד לא יובא' : impAgo === 0 ? 'עודכן היום' : impAgo === 1 ? 'עודכן אתמול' : `עודכן לפני ${impAgo} ימים`;
 
   view.innerHTML = `
-    <div class="hello"><div>${hello}${config.me ? `, ${esc(config.me)}` : ''}</div><span>${fmtDate(todayISO())}</span></div>
+    <div class="hello"><div>${hello}${config.me ? `, ${esc(config.me)}` : ''}</div>${shopPill(s)}</div>
 
     ${todayCard(s, streak)}
 
-    <button class="card bal-row" data-act="balances"><span>בעו"ש עכשיו</span><b class="${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</b><small>נכון ל-${fmtDate(chk.asOf)} ›</small></button>
-    ${shopRow(s)}
-
-    <div class="sec-h"><span>המטרות שלנו</span><button class="link" data-act="goals">הכול ›</button></div>
-    <section class="goal-rings">
-      ${jars.map((j, i) => `<button class="gr" data-jar="${j.id}">
-        <span class="gr-ring" style="--p:${Math.round(j.pct * 100)};--c:${ringColors[i % 3]}"><b>${Math.round(j.pct * 100)}%</b></span>
-        <span class="gr-n">${esc(j.name)}</span><small>${j.id === 'cushion' ? esc(j.sub) : `${nis(j.amount)} מתוך ${nis(j.target)}`}</small></button>`).join('')}
-    </section>
-
-    ${ns ? `<button class="card next-goal" id="nextGoal"><span class="muted small">הצעד הבא</span><span class="ng-t">${ns.goal.icon || '🎯'} ${esc(ns.step.text)}</span><span class="muted small">${esc(ns.goal.name)}${ns.step.date ? ' · ' + fmtDate(ns.step.date) : ''} ›</span></button>` : ''}
-
-    ${focus ? `<section class="card focus" data-cat="${focus.cat.id}" role="button">
-      <div class="row"><span class="muted small">המיקוד השבוע</span><span class="muted small">${focus.left >= 0 ? `נשאר ${nis(focus.left)}` : `עברנו ב-${nis(-focus.left)}`}</span></div>
-      <div class="focus-t">עד ${nis(focus.limit)} על ${esc(focus.cat.name)}</div>
-      <div class="bar ${focus.left < 0 ? 'warn' : 'ok'}"><span style="width:${Math.min(100, Math.round((focus.weekSpent / (focus.limit || 1)) * 100))}%"></span></div>
-    </section>` : ''}
-
     ${agendaBrief(s)}
 
-    <section class="card step">
-      <div class="muted small">צעד אחד השבוע</div>
-      <div class="step-t">${esc(next.title)}</div>
-      <div class="muted step-s">${esc(next.text)}</div>
-      <button class="btn block" data-tip="0">${esc(next.btn)}</button>
-    </section>
+    ${goalsCard(s)}
 
-    ${others > 0 ? `<button class="card bal-row" id="moreTips"><span>עוד דברים לבדוק</span><b>${others} ›</b></button>` : ''}
+    <div class="home-foot">
+      <button class="card hf" data-act="balances"><small>עו"ש</small><b class="${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</b><small>נכון ל-${fmtDate(chk.asOf)}</small></button>
+      <button class="card hf ${impAgo != null && impAgo > 7 ? 'hf-warn' : ''}" data-act="import"><small>⇪ ייבוא תנועות</small><b>לאומי + מקס</b><small>${impTxt}</small></button>
+    </div>
   `;
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); act(b.dataset.act); }));
-  view.querySelectorAll('[data-jar]').forEach((b) => (b.onclick = () => (b.dataset.jar === 'cushion' ? ((futMode = 'plan'), go('future')) : openGoal(b.dataset.jar))));
-  const ng = $('#nextGoal'); if (ng) ng.onclick = () => openGoal(ns.goal.id);
-  const fc = view.querySelector('.focus'); if (fc) fc.onclick = () => openTxList({ cat: fc.dataset.cat, month: thisMonth() });
+  view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
   $('#agBrief').onclick = () => { agMode = 'day'; agDate = todayISO(); go('agenda'); };
   refreshGoogle();
-  view.querySelector('[data-tip]').onclick = () => runTip(next);
-  const more = $('#moreTips');
-  if (more) more.onclick = () => openTips(tips.slice(1, 5));
+}
+
+/** המטרות לפי סדר החשיבות, עם פס התקדמות ומה הצעד הבא. */
+function goalsCard(s) {
+  const list = goals.live(s);
+  if (!list.length) return '';
+  const top = list.slice(0, 4);
+  const colors = ['var(--ok)', 'var(--gold)', '#8e7cc3', '#14b8a6'];
+  return `<section class="card goals-home">
+    <div class="row gh-h"><span class="muted small">המטרות שלנו – לפי סדר חשיבות</span><button class="link small" data-act="goals">הכול ›</button></div>
+    ${top.map((g, i) => {
+      const pct = Math.round(goals.progress(g) * 100);
+      const st = goals.steps(g);
+      const isMoney = !goals.isLife(g) && g.target > 0;
+      const sub = isMoney ? `${nis(g.saved || 0)} מתוך ${nis(g.target)}` : st.length ? `${st.filter((x) => x.done).length} מתוך ${st.length} צעדים` : 'עוד אין צעדים';
+      const nx = goals.nextOf(g);
+      return `<button class="gh-row" data-goal="${g.id}">
+        <span class="gh-n">${i + 1}</span>
+        <span class="gh-main"><span class="gh-t"><span>${g.icon || '🎯'} ${esc(g.name)}</span><b>${pct}%</b></span>
+          <span class="gh-bar"><span style="width:${pct}%;background:${colors[i % 4]}"></span></span>
+          <small>${esc(sub)}${nx ? ` · הבא: ${esc(nx.text)}` : ''}</small></span></button>`;
+    }).join('')}
+    ${list.length > 4 ? `<div class="src" style="margin-top:4px">ועוד ${list.length - 4} מטרות</div>` : ''}
+  </section>`;
 }
 
 /** כרטיס הכסף במסך הבית: הפנוי החודש (אחרי קבועות, הכרחיות לפי ממוצע וחיסכון) ומה אפשר היום. */
@@ -215,7 +202,14 @@ function shopRow(s) {
   const peek = open.slice(0, 3).map((i) => i.text).join(', ') + (open.length > 3 ? ` ועוד ${open.length - 3}` : '');
   return `<button class="card bal-row shop-row" data-act="shop"><span>🛒 רשימת קניות</span>${open.length ? `<small class="shop-peek">${esc(peek)}</small><b>${open.length}</b>` : '<small>ריקה – להוספה ›</small>'}</button>`;
 }
+/** כפתור קבוע ליד הברכה: כמה פריטים ברשימה, ונקודה כשבן/בת הזוג הוסיפו משהו מאז הפעם האחרונה שפתחתי. */
+function shopPill(s) {
+  const open = shopLive(s).filter((i) => !i.done);
+  const fresh = open.some((i) => i.addedBy && i.addedBy !== config.me && (i.at || '') > (config.shopSeen || ''));
+  return `<button class="shop-pill ${fresh ? 'fresh' : ''}" data-act="shop" aria-label="רשימת קניות">🛒${open.length ? `<b>${open.length}</b>` : '<small>קניות</small>'}${fresh ? '<i></i>' : ''}</button>`;
+}
 function openShop() {
+  config.shopSeen = now(); saveConfig();
   openSheet(`<h3>🛒 רשימת קניות</h3>
     <div class="shop-bud" id="shopBud"></div>
     <form class="shop-add" id="shopAdd"><input id="shopIn" placeholder="מה צריך? למשל: חלב 2" autocomplete="off" enterkeyhint="done" maxlength="60"><button class="btn" type="submit">הוספה</button></form>
