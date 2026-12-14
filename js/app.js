@@ -113,16 +113,7 @@ function home(s) {
   view.innerHTML = `
     <div class="hello"><div>${hello}${config.me ? `, ${esc(config.me)}` : ''}</div><span>${fmtDate(todayISO())}</span></div>
 
-    <section class="card today tone-${tone}" data-act="money" role="button">
-      <div class="today-k">נשאר להוציא החודש</div>
-      <div class="today-v">${money(Math.max(0, pace.env.left))}</div>
-      ${pace.env.left > 0 ? `<div class="today-day"><span class="td-pill">${perDay ? `אפשר היום <b>${nis(tp.perDay)}</b>` : 'היום האחרון בחודש'}</span>${perDay ? `<span>עוד ${tp.daysLeft} ימים בחודש, כולל היום</span>` : ''}</div>` : ''}
-      <div class="today-why">${pace.env.left > 0 ? `לקניות שוטפות – ${esc(shotef.join(', '))} וכו׳.${perDay ? ` מי שלא עובר את ${nis(tp.perDay)} ביום, מסיים את החודש בתוך התקציב.` : ''}` : 'התקציב לקניות שוטפות נגמר החודש. מה שנשאר – רק הכרחי.'}</div>
-      <div class="pace-bar" aria-hidden="true"><span style="width:${spentPct}%"></span><i style="right:${dayPct}%"></i></div>
-      <div class="pace-l"><span>יצא ${nis(pace.env.spent)} מתוך ${nis(pace.env.budget)}</span><span>הקו = היום בחודש</span></div>
-      <div class="pace-st"><i class="${tone}"></i><span><b>${esc(paceTxt)}</b>${pace.status !== 'over' ? `<br>לפי התכנון, עד היום היה אמור לצאת ${nis(pace.planned)}` : ''}</span></div>
-      ${streak >= 2 ? `<div class="streak">${streak} ימים ברצף בתוך הקצב</div>` : ''}
-    </section>
+    ${todayCard(s, streak)}
 
     <button class="card bal-row" data-act="balances"><span>בעו"ש עכשיו</span><b class="${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</b><small>נכון ל-${fmtDate(chk.asOf)} ›</small></button>
     ${shopRow(s)}
@@ -162,6 +153,44 @@ function home(s) {
   view.querySelector('[data-tip]').onclick = () => runTip(next);
   const more = $('#moreTips');
   if (more) more.onclick = () => openTips(tips.slice(1, 5));
+}
+
+/** כרטיס הכסף במסך הבית: הפנוי החודש (אחרי קבועות, הכרחיות לפי ממוצע וחיסכון) ומה אפשר היום. */
+function todayCard(s, streak) {
+  const p = calc.monthPlan(s);
+  const tone = p.status === 'good' ? 'ok' : p.status === 'close' ? 'mid' : 'low';
+  const lastDay = p.daysLeft <= 1;
+  const discNames = p.disc.filter((d) => d.cat.budget > 0 || d.spent > 0).slice(0, 3).map((d) => d.cat.name.split(/ ו| –/)[0]);
+  const freeBudget = Math.max(0, p.free);
+  const spentPct = freeBudget ? Math.min(100, Math.round(((p.discSpent + p.essOver) / freeBudget) * 100)) : 100;
+  const dayPct = Math.round((p.day / p.dim) * 100);
+  const essPct = p.essentials ? Math.min(100, Math.round((p.essSpent / p.essentials) * 100)) : 0;
+  const stTxt = { good: 'בקצב טוב החודש', close: 'קצת מעל הקצב – כדאי להאט מעט', fast: 'מהר מהקצב – כדאי לעצור הוצאות לא הכרחיות', over: 'הפנוי של החודש נגמר', short: 'החודש אין כסף פנוי' }[p.status];
+  if (p.status === 'short') {
+    return `<section class="card today tone-low" data-act="money" role="button">
+      <div class="today-k">פנוי להוציא החודש</div>
+      <div class="today-v">₪0</div>
+      <div class="today-why">ההכנסות הצפויות (${nis(p.income)}) לא מכסות את הקבועות (${nis(p.fixed)}), ההכרחיות (${nis(p.essentials)}) והחיסכון (${nis(p.saving)}). חסרים ${nis(-p.free)}, והם יוצאים מהחיסכון לחירום.</div>
+      ${essBar(p, essPct)}
+      <div class="pace-st"><i class="low"></i><span><b>כדאי להוציא רק על הכרחי</b><br>הפירוט המלא במסך "כסף"</span></div>
+    </section>`;
+  }
+  return `<section class="card today tone-${tone}" data-act="money" role="button">
+      <div class="today-k">פנוי להוציא החודש</div>
+      <div class="today-v">${money(Math.max(0, p.left))}</div>
+      ${p.left > 0 ? `<div class="today-day"><span class="td-pill">${lastDay ? 'היום האחרון בחודש' : `אפשר היום <b>${nis(p.perDay)}</b>`}</span>${lastDay ? '' : `<span>עוד ${p.daysLeft} ימים בחודש, כולל היום</span>`}</div>` : ''}
+      <div class="today-why">מה שנשאר אחרי קבועות, הכרחיות וחיסכון – ל${esc(discNames.join(', ') || 'הוצאות משתנות')} וכו׳.</div>
+      <div class="pace-bar" aria-hidden="true"><span style="width:${spentPct}%"></span><i style="right:${dayPct}%"></i></div>
+      <div class="pace-l"><span>יצא על משתנות ${nis(p.discSpent + p.essOver)} מתוך ${nis(freeBudget)}</span><span>הקו = היום בחודש</span></div>
+      ${essBar(p, essPct)}
+      <div class="pace-st"><i class="${tone}"></i><span><b>${esc(stTxt)}</b>${p.status !== 'over' ? `<br>לפי התכנון, עד היום היה אמור לצאת ${nis(p.plannedDisc)}` : ''}</span></div>
+      ${streak >= 2 ? `<div class="streak">${streak} ימים ברצף בתוך הקצב</div>` : ''}
+    </section>`;
+}
+function essBar(p, essPct) {
+  const names = p.ess.slice(0, 2).map((e) => e.cat.name.split(/ ו| –/)[0]).join(' ו');
+  return `<div class="ess-l"><span>הכרחיות (${esc(names)}…): ${nis(p.essSpent)} מתוך ממוצע ${nis(p.essentials)}</span></div>
+      <div class="pace-bar ess-bar" aria-hidden="true"><span style="width:${essPct}%"></span></div>`;
 }
 
 /** כרטיס "היום בלוז" במסך הבית: מה עוד מחכה היום, של שנינו. */
@@ -320,15 +349,13 @@ function moneyView(s) {
       <button class="btn ghost" data-act="alltx">כל התנועות</button>
     </div>
 
-    <div class="section-title">כמה נשאר בכל נושא <button class="link" data-act="budget">עריכה</button></div>
-    <section class="card">
-      ${env.list.map((e) => {
-        const cls = e.pct > 1 ? 'bad' : e.pct > 0.85 ? 'warn' : 'ok';
-        return `<div class="env" data-cat="${e.cat.id}">
-          <div class="row"><span>${e.cat.icon} ${esc(e.cat.name)}</span><span class="small"><b class="${e.left < 0 ? 'bad-t' : ''}">${money(e.left)}</b> <span class="muted">/ ${money(e.budget)}</span></span></div>
-          <div class="bar ${cls}"><span style="width:${clamp(e.pct * 100, 0, 100)}%"></span></div></div>`;
-      }).join('')}
-    </section>
+    ${moneyMonth === thisMonth() ? planCard(s) : ''}
+
+    <div class="section-title">הכרחיות – לפי ממוצע <button class="link" data-act="budget">עריכה</button></div>
+    <section class="card">${env.list.filter((e) => e.essential).map(envRow).join('') || '<div class="muted small">אין נושאים מסומנים כהכרחיים</div>'}</section>
+    <div class="section-title">משתנות – מתוך הפנוי</div>
+    <section class="card">${env.list.filter((e) => !e.essential).map(envRow).join('')}
+      <div class="src" style="margin-top:6px">הסכום ליד כל נושא הוא קו מנחה. מה שקובע הוא הפנוי הכולל.</div></section>
 
     <div class="section-title">תשלומים קבועים החודש</div>
     <section class="card">
@@ -341,6 +368,30 @@ function moneyView(s) {
   view.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { moneyMonth = b.dataset.m; render(); }));
   view.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => openTxList({ cat: b.dataset.cat, month: moneyMonth })));
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => ({ import: openImport, alltx: () => openTxList({}), budget: openBudget })[b.dataset.act]()));
+}
+
+function envRow(e) {
+  const cls = e.pct > 1 ? 'bad' : e.pct > 0.85 ? 'warn' : 'ok';
+  return `<div class="env" data-cat="${e.cat.id}">
+    <div class="row"><span>${e.cat.icon} ${esc(e.cat.name)}</span><span class="small"><b class="${e.left < 0 ? 'bad-t' : ''}">${money(e.left)}</b> <span class="muted">/ ${money(e.budget)}${e.essential && e.cat.budgetMode === 'manual' ? ' (ידני)' : ''}</span></span></div>
+    <div class="bar ${cls}"><span style="width:${clamp(e.pct * 100, 0, 100)}%"></span></div></div>`;
+}
+
+/** מסך "כסף": התקציב של החודש בשכבות – מאיפה מגיע ה"פנוי". */
+function planCard(s) {
+  const p = calc.monthPlan(s);
+  const ln = (label, v, cls = '', sub = '') => `<div class="pl-row ${cls}"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><b>${v}</b></div>`;
+  return `<div class="section-title">התקציב של החודש</div>
+    <section class="card plan">
+      ${ln('הכנסות צפויות', money(p.income), 'pl-in', `נכנס עד עכשיו ${nis(p.incomeSoFar)}`)}
+      ${ln('− קבועות', money(p.fixed), '', esc(p.fixedLines.slice(0, 3).map((x) => x[0]).join(', ')))}
+      ${ln('− הכרחיות', money(p.essentials), '', p.avgMonths.length ? `ממוצע ${p.avgMonths.length} חודשים` : 'לפי התקציב')}
+      ${ln('− חיסכון', money(p.saving), '', esc(p.savingLines.map((x) => x[0]).join(', ') || 'לא הוגדר יעד'))}
+      ${ln('= פנוי למשתנות', money(p.free), `pl-free ${p.free < 0 ? 'bad-t' : ''}`)}
+      <div class="pl-day">${p.free > 0 ? `${p.left > 0 ? `נשאר ${nis(p.left)} · אפשר <b>${nis(p.perDay)}</b> ליום (${p.daysLeft} ימים)` : 'הפנוי של החודש נגמר'}` : `חסרים ${nis(-p.free)} – יוצאים מהחיסכון לחירום`}</div>
+      ${p.essOver ? `<div class="src">ההכרחיות עברו את הממוצע ב-${nis(p.essOver)}, וזה ירד מהפנוי.</div>` : ''}
+      <div class="src">${p.free > 0 && p.left > 0 ? `כל שקל שלא יוצא על משתנות נשאר כחיסכון נוסף בסוף החודש.` : ''}</div>
+    </section>`;
 }
 
 function txRow(t, cm) {
@@ -445,15 +496,38 @@ function openQuickAdd(preset = {}) {
 
 function openBudget() {
   const s = getState();
-  const list = s.categories.filter((c) => !c.deleted && ['variable', 'fixed', 'dimona'].includes(c.group));
-  const avg = calc.actualAverages(s);
+  const vlist = s.categories.filter((c) => !c.deleted && c.group === 'variable');
+  const flist = s.categories.filter((c) => !c.deleted && ['fixed', 'dimona'].includes(c.group));
+  const avgs = calc.catAverages(s);
+  const inp = (id, v, ph = '') => `<input class="in" data-b="${id}" inputmode="numeric" value="${v}" placeholder="${ph}" style="padding:8px;direction:ltr">`;
   openSheet(`<h3>תקציב חודשי</h3>
-    ${avg ? `<p class="src">ממוצע בפועל (${avg.months.map((m) => monthName(m, true)).join(', ')}): שוטף ${money(avg.variable)}, קבועים ${money(avg.fixed)}</p>` : '<p class="src">אחרי ייבוא ראשון יופיע כאן הממוצע בפועל להשוואה.</p>'}
-    <table class="t"><tr><th>קטגוריה</th><th>₪ לחודש</th></tr>
-    ${list.map((c) => `<tr><td>${c.icon} ${esc(c.name)}${c.src ? `<div class="src">${esc(c.src)}</div>` : ''}</td><td style="width:110px"><input class="in" data-b="${c.id}" inputmode="numeric" value="${Math.round(c.budget / 100)}" style="padding:8px;direction:ltr"></td></tr>`).join('')}
+    <p class="src" style="margin-top:-6px">הכרחיות: אם משאירים ריק – לפי הממוצע${avgs.months.length ? ` של ${avgs.months.map((m) => monthName(m, true)).join(', ')}` : ''}. משתנות: קו מנחה בלבד.</p>
+    <label class="f">כמה לחסוך כל חודש (מעבר להפקדה לתיק ההשקעות)</label>
+    <input class="in" id="saveT" inputmode="numeric" value="${s.settings.saveTarget ? Math.round(s.settings.saveTarget / 100) : ''}" placeholder="0" style="direction:ltr">
+    <table class="t" style="margin-top:12px"><tr><th>נושא משתנה</th><th>הכרחי</th><th>₪ לחודש</th></tr>
+    ${vlist.map((c) => { const e = calc.isEssential(c); const a = Math.round((avgs.byCat[c.id] || 0) / 100);
+      return `<tr><td>${c.icon} ${esc(c.name)}<div class="src">ממוצע ₪${a.toLocaleString('he-IL')}</div></td>
+        <td style="width:54px;text-align:center"><input type="checkbox" data-ess="${c.id}" ${e ? 'checked' : ''}></td>
+        <td style="width:100px">${inp(c.id, e && c.budgetMode !== 'manual' ? '' : Math.round(c.budget / 100), e ? String(a) : '')}</td></tr>`; }).join('')}
+    </table>
+    <table class="t" style="margin-top:12px"><tr><th>קבועה</th><th>₪ לחודש</th></tr>
+    ${flist.map((c) => `<tr><td>${c.icon} ${esc(c.name)}${c.src ? `<div class="src">${esc(c.src)}</div>` : ''}</td><td style="width:100px">${inp(c.id, Math.round(c.budget / 100))}</td></tr>`).join('')}
     </table><button class="btn block" id="sv" style="margin-top:14px">שמירה</button>`, (root) => {
     $('#sv', root).onclick = () => {
-      update((st) => root.querySelectorAll('[data-b]').forEach((i) => { const c = st.categories.find((x) => x.id === i.dataset.b); const v = toAg(i.value); if (c.budget !== v) { c.budget = v; touch(c); } }));
+      update((st) => {
+        const t = toAg($('#saveT', root).value);
+        if ((st.settings.saveTarget || 0) !== t) { st.settings.saveTarget = t; touch(st.settings); }
+        root.querySelectorAll('[data-b]').forEach((i) => {
+          const c = st.categories.find((x) => x.id === i.dataset.b);
+          const box = root.querySelector(`[data-ess="${c.id}"]`);
+          const before = JSON.stringify([c.budget, c.essential, c.budgetMode]);
+          if (box) c.essential = box.checked;
+          const raw = i.value.trim();
+          if (box && box.checked && raw === '') c.budgetMode = 'avg';
+          else { c.budget = toAg(raw); if (box) c.budgetMode = box.checked ? 'manual' : undefined; }
+          if (JSON.stringify([c.budget, c.essential, c.budgetMode]) !== before) touch(c);
+        });
+      });
       closeSheet(); toast('התקציב עודכן');
     };
   });

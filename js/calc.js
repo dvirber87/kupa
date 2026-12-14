@@ -26,13 +26,39 @@ export function monthSummary(s, ym) {
   return out;
 }
 
+/* ---------------- שכבות: קבועות / הכרחיות (לפי ממוצע) / משתנות ---------------- */
+
+/** הכרחיות כברירת מחדל: סופר, דלק, פארם, בית. אפשר לשנות לכל נושא (c.essential). */
+export const ESSENTIAL_DEFAULT = ['super', 'fuel', 'health', 'home'];
+export const isEssential = (c) => c.group === 'variable' && (c.essential ?? ESSENTIAL_DEFAULT.includes(c.id));
+
+/** ממוצע חודשי בפועל לכל נושא – החודשים המלאים האחרונים שיש בהם תנועות (ברירת מחדל 3). */
+export function catAverages(s, months = 3) {
+  const cur = thisMonth();
+  const ymList = [...new Set(liveTx(s).map((t) => monthKey(t.date)))].filter((m) => m < cur).sort().slice(-months);
+  const byCat = {};
+  if (ymList.length) {
+    const sums = ymList.map((m) => monthSummary(s, m));
+    for (const c of s.categories) byCat[c.id] = Math.round(sum(sums, (x) => x.byCat[c.id] || 0) / sums.length);
+  }
+  return { months: ymList, byCat };
+}
+
+/** התקציב בפועל לנושא: הכרחי = ממוצע (אלא אם הוקלד סכום ידני), אחר = מה שהוקלד. */
+export function budgetOf(c, avgs) {
+  if (isEssential(c) && c.budgetMode !== 'manual' && avgs?.months.length) return avgs.byCat[c.id] || 0;
+  return c.budget || 0;
+}
+
 /** מעטפות: כל קטגוריה משתנה עם תקציב, כמה יצא וכמה נשאר. */
 export function envelopes(s, ym = thisMonth()) {
   const ms = monthSummary(s, ym);
+  const avgs = catAverages(s);
   const list = s.categories.filter((c) => !c.deleted && c.group === 'variable').map((c) => {
     const spent = ms.byCat[c.id] || 0;
-    const left = c.budget - spent;
-    return { cat: c, budget: c.budget, spent, left, pct: c.budget ? spent / c.budget : (spent ? 1 : 0) };
+    const budget = budgetOf(c, avgs);
+    const left = budget - spent;
+    return { cat: c, budget, spent, left, essential: isEssential(c), avg: avgs.byCat[c.id] || 0, pct: budget ? spent / budget : (spent ? 1 : 0) };
   });
   const budget = sum(list, (e) => e.budget);
   // קניות שעוד לא שויכו (למשל "לאומי דביט" שממתין לקובץ מקס) נספרות בסך ההוצאה, כדי שהקצב לא ייראה טוב מדי
@@ -69,7 +95,7 @@ const fixedFor = (s, ym) => sum(
   s.categories.filter((c) => !c.deleted && (c.group === 'fixed' || c.group === 'dimona') && (!c.until || ym <= c.until) && c.id !== 'peres'),
   (c) => c.budget
 );
-const variableBudget = (s) => sum(s.categories.filter((c) => !c.deleted && c.group === 'variable'), (c) => c.budget);
+const variableBudget = (s) => { const a = catAverages(s); return sum(s.categories.filter((c) => !c.deleted && c.group === 'variable'), (c) => budgetOf(c, a)); };
 
 /** דמי לידה (הערכה לפי כללי ביטוח לאומי שנבדקו ב-11/2026 – לאמת מול ביטוח לאומי). */
 /** חודש הלידה (אם הוגדר) וסוף התחזית: 3 חודשים אחרי הלידה, או 8 חודשים קדימה. */
@@ -99,8 +125,26 @@ export function forecast(s, over = {}) {
   let cushion = (over.cushionStart ?? s.accounts.cushion.balance) + (over.extraNow ? -over.extraNow : 0);
   const variable = sc.variableMode === 'actual' ? sc.variableActual : variableBudget(s);
   const mat = maternityEstimate(s, sc);
-  const workEnd = birth ? addMonths(birth, 1) : end;
   for (let ym = start; ym <= end; ym = addMonths(ym, 1)) {
+    const { inc, exp } = monthLines(s, sc, ym, { mat, variable, over });
+    const income = sum(inc, (x) => x[1]);
+    const expense = sum(exp, (x) => x[1]);
+    cushion += income - expense;
+    months.push({ ym, income, expense, net: income - expense, cushion, inc, exp });
+  }
+  const low = months.reduce((a, m) => (m.cushion < a.cushion ? m : a), months[0]);
+  const floorBreak = months.find((m) => m.cushion < s.settings.floor);
+  const zeroBreak = months.find((m) => m.cushion < 0);
+  return { months, low, floorBreak, zeroBreak, maternity: mat, variable, sc };
+}
+
+/** שורות ההכנסה וההוצאה הצפויות לחודש אחד (משמש גם את התחזית וגם את התקציב של החודש הנוכחי). */
+export function monthLines(s, sc, ym, { mat = maternityEstimate(s, sc), variable = variableBudget(s), over = {} } = {}) {
+  const birth = birthMonth(s);
+  const end = horizonEnd(s);
+  const P = partner(s);
+  const workEnd = birth ? addMonths(birth, 1) : end;
+  {
     const inc = [], exp = [];
     inc.push([`משכורת ${me1(s)}`, sc.dvir]);
     if (sc.rent) inc.push(['שכירות מהנכס', sc.rent]);
@@ -127,16 +171,48 @@ export function forecast(s, over = {}) {
     if (birth && sc.birthPrep && (ym === addMonths(birth, -1) || ym === birth)) exp.push(['הכנה ללידה', Math.round(sc.birthPrep / 2)]);
     if (birth && sc.babyMonthly && ym >= addMonths(birth, 1)) exp.push(['תינוק', sc.babyMonthly]);
     if (over.extra && over.extra[ym]) exp.push(['הוצאה שנבדקת', over.extra[ym]]);
-
-    const income = sum(inc, (x) => x[1]);
-    const expense = sum(exp, (x) => x[1]);
-    cushion += income - expense;
-    months.push({ ym, income, expense, net: income - expense, cushion, inc, exp });
+    return { inc, exp };
   }
-  const low = months.reduce((a, m) => (m.cushion < a.cushion ? m : a), months[0]);
-  const floorBreak = months.find((m) => m.cushion < s.settings.floor);
-  const zeroBreak = months.find((m) => m.cushion < 0);
-  return { months, low, floorBreak, zeroBreak, maternity: mat, variable, sc };
+}
+
+/**
+ * תקציב החודש בשכבות:
+ * הכנסות צפויות − קבועות − הכרחיות (לפי ממוצע) − חיסכון = פנוי למשתנות.
+ * "אפשר להוציא היום" = מה שנשאר מהפנוי ÷ הימים שנשארו בחודש (כולל היום).
+ * הוצאה על הכרחיות מעבר לממוצע יורדת מהפנוי.
+ */
+export function monthPlan(s, ym = thisMonth()) {
+  const sc = s.scenario || {};
+  const avgs = catAverages(s);
+  const { inc, exp } = monthLines(s, sc, ym);
+  const ms = monthSummary(s, ym);
+  const SAVE = 'הפקדה לתיק ההשקעות';
+  // הכנסה: הצפוי מהתחזית, או מה שכבר נכנס בפועל החודש אם הוא גבוה יותר (מילואים, הכנסות לא צפויות)
+  const income = Math.max(sum(inc, (x) => x[1]), ms.income);
+  const fixedLines = exp.filter((x) => x[0] !== 'הוצאות שוטפות' && x[0] !== SAVE && x[1]);
+  const fixed = sum(fixedLines, (x) => x[1]);
+  const vcats = s.categories.filter((c) => !c.deleted && c.group === 'variable');
+  const row = (c) => ({ cat: c, budget: budgetOf(c, avgs), avg: avgs.byCat[c.id] || 0, spent: ms.byCat[c.id] || 0 });
+  const ess = vcats.filter(isEssential).map(row);
+  const disc = vcats.filter((c) => !isEssential(c)).map(row);
+  const essentials = sum(ess, (e) => e.budget);
+  const essSpent = sum(ess, (e) => e.spent);
+  const essOver = Math.max(0, essSpent - essentials);
+  const savingLines = [...exp.filter((x) => x[0] === SAVE && x[1])];
+  if (s.settings.saveTarget) savingLines.push(['יעד חיסכון חודשי', s.settings.saveTarget]);
+  const saving = sum(savingLines, (x) => x[1]);
+  const free = income - fixed - essentials - saving; // פנוי למשתנות בתחילת החודש
+  const discSpent = sum(disc, (e) => e.spent) + (ms.byCat.uncat || 0); // לא מסווג נספר כמשתנה, כדי שלא ייראה טוב מדי
+  const left = free - essOver - discSpent;
+  const dim = daysInMonth(ym);
+  const day = ym === thisMonth() ? Number(todayISO().slice(8)) : dim;
+  const daysLeft = dim - day + 1;
+  const perDay = left > 0 ? Math.floor(left / daysLeft) : 0;
+  const plannedDisc = Math.round((Math.max(0, free) * day) / dim);
+  const ratio = plannedDisc ? (discSpent + essOver) / plannedDisc : 0;
+  const status = free <= 0 ? 'short' : left <= 0 ? 'over' : ratio <= 1 ? 'good' : ratio <= 1.15 ? 'close' : 'fast';
+  return { ym, inc, income, incomeSoFar: ms.income, fixedLines, fixed, ess, essentials, essSpent, essOver, disc, discSpent,
+    savingLines, saving, free, left, perDay, day, dim, daysLeft, plannedDisc, status, avgMonths: avgs.months };
 }
 
 /* ---------------- מצב, התראות והחלטות ---------------- */
