@@ -202,7 +202,7 @@ export function monthLines(s, sc, ym, { mat = maternityEstimate(s, sc), variable
     exp.push(['הוצאות שוטפות', variable]);
     if (sc.nonRecurring) exp.push(['קרן לא שוטפת', sc.nonRecurring]);
     if (sc.excellence) exp.push(['הפקדה לתיק ההשקעות', sc.excellence]);
-    if (sc.peresMonthly && ym >= sc.peresStart && ym < addMonths(sc.peresStart, 13)) exp.push(['שכר לימוד', sc.peresMonthly]);
+    if (sc.peresMonthly && ym >= sc.peresStart && ym < addMonths(sc.peresStart, sc.peresCount || 13)) exp.push(['שכר לימוד', sc.peresMonthly]);
     if (sc.peresOneTime && ym === sc.peresStart) exp.push(['שכר לימוד חד-פעמי', sc.peresOneTime]);
     if (sc.carInsurance && ym === sc.carInsuranceMonth) exp.push(['חידוש ביטוח רכב', sc.carInsurance]);
     // מטרות כסף עם יעד: הכסף יוצא בחודש היעד. רכב והכנה ללידה – לפי המטרה (אם יש לה יעד) במקום ההערכה הישנה בתרחיש.
@@ -627,6 +627,18 @@ export function upcoming(s, days = 14) {
       if (date < start || date > end) continue;
       if (live.some((t) => t.cat === cid && t.source === 'leumi' && monthKey(t.date) === ym)) continue; // כבר ירד החודש
       events.push({ date, name: c.name, icon: c.icon || '•', amount, kind: c.group });
+    }
+  }
+  // שכר לימוד בתשלומים (מהתרחיש): יום קבוע בחודש, והתשלום הראשון ביום משלו
+  const sc = s.scenario || {};
+  if (sc.peresMonthly && sc.peresStart) {
+    for (const ym of [thisMonth(), addMonths(thisMonth(), 1)]) {
+      if (ym < sc.peresStart || ym >= addMonths(sc.peresStart, sc.peresCount || 13)) continue;
+      const day = ym === sc.peresStart && sc.peresFirstDay ? sc.peresFirstDay : sc.peresDay || 15;
+      const date = ym + '-' + String(day).padStart(2, '0');
+      if (date < start || date > end) continue;
+      if (live.some((t) => cm[t.cat]?.name?.includes('פרס') && monthKey(t.date) === ym && t.amount < 0)) continue; // כבר ירד
+      events.push({ date, name: 'שכר לימוד פרס', icon: '🎓', amount: -sc.peresMonthly, kind: 'fixed' });
     }
   }
   const bills = {};
