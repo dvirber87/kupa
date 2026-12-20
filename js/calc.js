@@ -644,6 +644,13 @@ export function upcoming(s, days = 14) {
   const bills = {};
   for (const t of live) if (t.source === 'max' && !t.debit && t.chargeDate && t.chargeDate >= start && t.chargeDate <= end) bills[t.chargeDate] = (bills[t.chargeDate] || 0) + t.amount;
   for (const [d, a] of Object.entries(bills)) events.push({ date: d, name: 'חיוב מקס (מה שכבר ידוע)', icon: '💳', amount: a, kind: 'card' });
+  // קניות בדביט שכבר בוצעו אבל עוד לא ירדו מהעו"ש (יורדות כמה ימים אחרי הקנייה)
+  const deb = {};
+  for (const t of live) if (t.source === 'max' && t.debit && !t.debitPair && t.amount < 0) {
+    const d = t.chargeDate || t.date;
+    if (d >= start && d <= end) { const k = d < today ? today : d; deb[k] = (deb[k] || 0) + t.amount; }
+  }
+  for (const [d, a] of Object.entries(deb)) events.push({ date: d, name: 'קניות בדביט שעוד לא ירדו', icon: '💳', amount: a, kind: 'card' });
   events.sort((a, b) => (a.date < b.date ? -1 : 1));
   const p = monthPlan(s);
   // הוצאה יומיומית (סופר, דלק, פארם, בילויים): מה שנשאר מהממוצע החודש מחולק לימים שנשארו; בחודש הבא – הממוצע המלא
