@@ -1901,6 +1901,8 @@ function renamePeople() {
   if (config.meWanted && c(config.meWanted) !== config.meWanted) { config.meWanted = c(config.meWanted); saveConfig(); }
   if (connected() && syncInfo.status !== 'ok') return false; // מחכים לנתונים טריים מהשרת
   const s = getState();
+  // מכשיר ריק (לפני שהצטרף) – לא נוגעים: חותמת זמן חדשה על הגדרות ברירת המחדל דרסה את ההגדרות האמיתיות בסנכרון
+  if (!connected() && !s.profile?.text) return false;
   const bad = (v) => typeof v === 'string' && c(v) !== v;
   const titles = s.settings.titleFix !== TITLE_FIX;
   const badT = (v) => titles && renameText(v) !== v;
@@ -1910,7 +1912,9 @@ function renamePeople() {
     || (s.goals || []).some((g) => !g.deleted && (bad(g.owner) || (g.steps || []).some((x) => bad(x.owner))));
   if (!need) return false;
   update((st) => {
-    if ((st.settings.names || []).some(bad) || titles) { st.settings.names = (st.settings.names || []).map(c); st.settings.titleFix = TITLE_FIX; touch(st.settings); }
+    // חותמת זמן רק כשבאמת שונה שם; סימון התיקון לבדו לא "מנצח" הגדרות מהטלפון השני
+    if ((st.settings.names || []).some(bad)) { st.settings.names = st.settings.names.map(c); touch(st.settings); }
+    if (titles) st.settings.titleFix = TITLE_FIX;
     for (const t of st.tasks || []) if (!t.deleted && (bad(t.owner) || bad(t.area) || badT(t.title))) {
       t.owner = bad(t.owner) ? c(t.owner) : t.owner; t.area = bad(t.area) ? c(t.area) : t.area; if (badT(t.title)) t.title = renameText(t.title); touch(t);
     }
