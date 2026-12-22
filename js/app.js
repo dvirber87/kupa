@@ -306,7 +306,7 @@ function agendaBrief(s) {
   const names = s.settings.names;
   const lines = b.upcoming.slice(0, 3).map((i) => `<div class="ag-brief-line ${ag.ownerCls(i.owner, names)}"><i></i><span>${i.start ? `<b>${i.start}</b> ` : ''}${esc(i.title)}</span><span class="muted small">${esc(i.owner || '')}</span></div>`).join('');
   return `<button class="card ag-brief" id="agBrief">
-    <div class="row"><span class="muted small">היום בלוז</span><span class="muted small">${b.late ? `<span class="tag bad">${b.late} באיחור</span> ` : ''}›</span></div>
+    <div class="row"><span class="muted small">היום בלוז</span><span class="muted small">›</span></div>
     ${ag.whereHTML(s, todayISO(), true)}
     ${ag.reviewDue(s, config.me) ? '<div class="ag-brief-rv">🗓 סקירת השבוע מחכה לך ›</div>' : ''}
     ${lines || '<div class="muted" style="margin-top:6px">אין עוד כלום בלוז היום</div>'}
