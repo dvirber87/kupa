@@ -688,6 +688,21 @@ export function upcoming(s, days = 14) {
 }
 const ag2 = (a) => Math.abs(a);
 
+/** למה בבנק כתוב סכום אחר: קניות בדביט שעוד לא ירדו, ותנועות קבועות שמועדן כבר הגיע. rest = מה שנשאר בלי הסבר. */
+export function bankGap(s, bank) {
+  const gap = bank - s.accounts.checking.balance;
+  const today = todayISO();
+  const parts = [];
+  let rest = gap;
+  // פריט נכנס להסבר רק אם הוא באמת מקטין את הפער
+  const add = (p) => { if (Math.abs(rest - p.amount) < Math.abs(rest)) { parts.push(p); rest -= p.amount; } };
+  const { start, events } = upcoming(s, 0);
+  liveTx(s).filter((t) => t.source === 'max' && t.debit && !t.debitPair && t.amount < 0 && t.date <= today && (t.chargeDate || t.date) >= start)
+    .sort((a, b) => a.amount - b.amount).forEach((t) => add({ date: t.date, name: t.desc, amount: t.amount, kind: 'debit' }));
+  events.filter((e) => e.kind !== 'card').sort((a, b) => ag2(b.amount) - ag2(a.amount)).forEach((e) => add({ date: e.date, name: e.name, amount: e.amount, kind: 'due' }));
+  return { gap, parts, rest };
+}
+
 /* ---------- דף הבית: כמה אפשר להוציא על בילויים (v44) ---------- */
 
 /** הצורך החודשי של מטרת כסף פתוחה (כמו goals.monthlyNeed – כאן כדי לא ליצור תלות בין הקבצים). */

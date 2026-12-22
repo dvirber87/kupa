@@ -110,7 +110,7 @@ function home(s) {
     ${spendToday(s)}
     ${agendaBrief(s)}
     ${goalRows(s)}
-    <button class="hm2-link" data-act="balances">בבנק כתוב סכום אחר? ›</button>
+    <button class="hm2-link" data-act="bankgap">בבנק כתוב סכום אחר? ›</button>
   `;
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); act(b.dataset.act); }));
   view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
@@ -395,6 +395,7 @@ function openDecision() {
 function act(what, extra) {
   if (what === 'import') return openImport();
   if (what === 'balances') return openBalances();
+  if (what === 'bankgap') return openBankGap();
   if (what === 'uncat') return openUncat();
   if (what === 'decision') return openDecision();
   if (what === 'tx') return openTxList({ id: extra?.id });
@@ -1680,6 +1681,33 @@ function openStep(key) {
       closeSheet(); toast(step.done ? 'הסימון בוטל' : 'כל הכבוד ✓');
     };
     $('#sGo', root).onclick = () => openGoal(gid);
+  });
+}
+
+/** "בבנק כתוב סכום אחר?" – מקלידים את הסכום מהבנק ורואים ממה נוצר הפער. לא משנה נתונים. */
+function openBankGap() {
+  const chk = getState().accounts.checking;
+  openSheet(`<h3>למה בבנק כתוב סכום אחר?</h3>
+    <p class="src">באפליקציה: ${money(chk.balance)}, נכון ל-${fmtDate(chk.asOf)}</p>
+    <label class="f" for="bgIn">כמה כתוב בבנק עכשיו (₪)</label>
+    <input class="in" id="bgIn" inputmode="decimal" style="direction:ltr;text-align:right">
+    <div id="bgRes" style="margin-top:14px"></div>`, (root) => {
+    const res = $('#bgRes', root);
+    const sgn = (a) => `<bdi dir="ltr">${a < 0 ? '−' : '+'}${nis(Math.abs(a))}</bdi>`;
+    $('#bgIn', root).oninput = (e) => {
+      const bank = toAg(e.target.value.replace(/[−–]/g, '-').replace(/[^\d.-]/g, '')); // "2,365 ₪" תקין
+      if (!/\d/.test(e.target.value) || !Number.isFinite(bank)) { res.innerHTML = ''; return; }
+      const g = calc.bankGap(getState(), bank);
+      if (Math.abs(g.gap) < 100) { res.innerHTML = '<p class="ok-t">אין פער ✓</p>'; return; }
+      const row = (n, a, cls = '') => `<div class="hm2-r ${cls}"><span>${n}</span><span>${sgn(a)}</span></div>`;
+      res.innerHTML = `${row('הפער', g.gap)}
+        ${g.parts.length ? `<div class="hm2-list"><div class="hm2-lh">מה כנראה יצר אותו</div>${g.parts.map((p) => row(`${fmtDate(p.date).slice(0, 5)} · ${esc(p.name)}`, p.amount)).join('')}</div>` : ''}
+        ${Math.abs(g.rest) >= 100 ? `<div class="hm2-r hm2-tot"><span>עוד לא מוסבר</span><span>${sgn(g.rest)}</span></div>
+          <p class="src">כנראה תנועות שעוד לא יובאו לאפליקציה.</p>
+          <button class="btn block" id="bgImp" style="margin-top:10px">לייבא מהבנק</button>` : '<p class="ok-t" style="margin-top:10px">כל הפער מוסבר ✓</p>'}`;
+      const imp = $('#bgImp', root);
+      if (imp) imp.onclick = openImport;
+    };
   });
 }
 
