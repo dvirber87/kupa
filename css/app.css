@@ -974,3 +974,31 @@ details.fold[open] .fold-ch { transform: rotate(-90deg); }
 .gw-h { border: 1px solid var(--line); background: none; color: var(--ink2); border-radius: 10px; padding: 8px 0; font: inherit; font-size: 12.5px; cursor: pointer; }
 .gw-h[aria-pressed="true"] { border-color: var(--ok); color: var(--ok); }
 .gw-sum { margin: 6px 0; padding: 8px 14px; }
+/* ===== דף הבית לפי ההדמיה (v44) ===== */
+.hm2-strip{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;margin:0 0 8px;padding:9px 12px;border:0;border-radius:12px;background:var(--fill);color:var(--ink2);font:inherit;font-size:13px;text-align:right;cursor:pointer}
+.hm2-strip b{color:var(--gold-t);font-weight:600;white-space:nowrap}
+.hm2-strip.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.hm2-strip.warn b{color:var(--warn)}
+.hm2-bal{padding:16px 16px 12px;margin:6px 0 12px}
+.hm2-top{display:flex;flex-direction:column;align-items:stretch;gap:2px;width:100%;background:none;border:0;padding:0;font:inherit;color:inherit;text-align:right;cursor:pointer}
+.hm2-list{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;font-size:13.5px}
+.hm2-lh{font-size:13px;color:var(--ink2);margin-bottom:6px}
+.hm2-r{display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-variant-numeric:tabular-nums}
+.hm2-r>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm2-r>span:last-child{white-space:nowrap}
+.hm2-tot{border-top:1px solid var(--line);margin-top:6px;padding-top:8px;font-weight:600}
+.hm2-fun{display:flex;flex-direction:column;gap:8px;width:100%;margin:0 0 12px;padding:14px 16px;border:0;font:inherit;text-align:right;cursor:pointer;background:color-mix(in srgb,var(--gold) 12%,var(--card));color:var(--gold-t)}
+.hm2-fh{display:flex;justify-content:space-between;align-items:baseline}
+.hm2-fk{font-size:14px}
+.hm2-fh b{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.hm2-fun .bar{display:block;background:color-mix(in srgb,var(--gold) 18%,transparent)}
+.hm2-fun .bar:not(.warn):not(.bad)>span{background:var(--gold)}
+.hm2-fs{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;font-size:12.5px}
+.hm2-fn{font-size:12px;color:var(--ink3)}
+.hm2-fun.none{background:var(--card);color:var(--ink)}
+.hm2-fun.none .hm2-fs{color:var(--ink3)}
+.hm2-goals{padding:14px 16px;margin:12px 0 6px}
+.hm2-g{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;padding:6px 0;background:none;border:0;font:inherit;font-size:13.5px;color:var(--ink);text-align:right;cursor:pointer}
+.hm2-g .bar{display:block}
+.hm2-g>span:last-child{font-size:12.5px;white-space:nowrap}
+.hm2-link{display:block;margin:6px auto 4px;background:none;border:0;color:var(--gold-t);font:inherit;font-size:13px;cursor:pointer}.hm2-g>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
