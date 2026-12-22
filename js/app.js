@@ -1445,9 +1445,9 @@ function roadLine(r) {
   if (!r) return '';
   const m = (ym) => monthName(ym, true);
   const t = {
-    ok: () => `<span class="ok-t">✓ מתאפשר ב${m(r.ym)}</span> – גם אחרי המטרות שלפניה, החיסכון לחירום לא יורד מתחת לקו האדום`,
-    later: () => `<span class="warn-t">⏳ ב${m(r.due)} חסר; אפשר ב${m(r.ym)}</span>`,
-    short: () => `<span class="bad-t">✗ ב${m(r.ym)} אפשר עד ${nis(r.room)}</span> – חסרים ${nis(r.gap)}. אפשר להקטין, לדחות או להוסיף הכנסה`,
+    ok: () => `<span class="ok-t">✓ מגיעים בזמן</span> – ${nis(r.perMonth)} בחודש מההכנסה`,
+    later: () => `<span class="warn-t">⏳ ב${m(r.due)} עוד חסר; מגיעים ב${m(r.ym)}</span>`,
+    short: () => `<span class="bad-t">✗ עד ${m(r.ym)} ההכנסה מספיקה ל-${nis(r.room)}</span> – חסרים ${nis(r.gap)}. אפשר להקטין, לדחות או להוסיף הכנסה`,
     undefined: () => '❔ עוד אין סכום – <b>לדייק בשאלות ›</b>',
     paused: () => '⏸ מוקפא – בלי הפקדות עד שהמטרות שלפניו מכוסות',
   }[r.status]();
@@ -1477,7 +1477,7 @@ function goalsView(s) {
   const road = calc.goalRoad(s);
   const byId = Object.fromEntries(road.list.map((r) => [r.g.id, r]));
   view.innerHTML = `${futSeg()}
-    <div class="road-h">המטרות יוצאות מהחיסכון לחירום (${money(s.accounts.cushion.balance)}), לפי סדר העדיפות, בלי לרדת מתחת לקו האדום (${money(road.floor)}).</div>
+    <div class="road-h">המטרות נחסכות מההכנסה החודשית, לפי סדר העדיפות. החיסכון לחירום נשאר בצד ולא מממן מטרות.</div>
     ${list.map((g, i) => {
       const p = Math.round(goals.progress(g) * 100);
       const nx = goals.nextOf(g);

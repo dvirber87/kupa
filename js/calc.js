@@ -149,33 +149,37 @@ export function goalLines(s) {
 }
 
 /**
- * הדרך למטרות: לפי סדר העדיפות, לכל מטרה – האם התחזית מאפשרת אותה במועד בלי לרדת מתחת לקו האדום.
- * אם לא – מתי כן אפשר, או כמה אפשר במועד. מטרה שאושרה "תופסת" את הכסף לפני המטרות שאחריה.
+ * הדרך למטרות (מסוכם עם דביר 22/12/2026): המטרות נחסכות מההכנסה החודשית, לא מהחיסכון לחירום.
+ * בכל חודש עד המועד: מה שפנוי אחרי קבועות, הכרחיות וחיסכון (monthPlan.free), פחות מה שמטרות קודמות כבר לקחו.
+ * חודש במינוס תורם 0. הרכב מקבל רק מה שנשאר מעבר לממוצע הבילויים (כמו funPlan).
  */
 export function goalRoad(s) {
-  const floor = s.settings.floor || 0;
-  const first = addMonths(thisMonth(), 1);
+  const cur = thisMonth();
   const list = (s.goals || []).filter((g) => !g.deleted && g.kind !== 'life').sort((a, b) => (a.priority || 99) - (b.priority || 99));
-  const taken = [];
-  const room = (fromYm) => { // כמה אפשר להוציא בחודש fromYm בלי שהחיסכון ירד מתחת לקו האדום מאז ועד סוף התחזית
-    const fc = forecast(s, { goalLines: taken });
-    const after = fc.months.filter((m) => m.ym >= fromYm);
-    return { room: after.length ? Math.min(...after.map((m) => m.cushion)) - floor : 0, months: fc.months };
-  };
+  const plans = new Map();
+  const plan = (ym) => { if (!plans.has(ym)) plans.set(ym, monthPlan(s, ym)); return plans.get(ym); };
+  const used = new Map(); // ym → כמה כבר נלקח למטרות קודמות
   const out = [];
   for (const g of list) {
     if (g.paused) { out.push({ g, status: 'paused' }); continue; }
     if (!(g.target > 0)) { out.push({ g, status: 'undefined' }); continue; }
-    const due = !g.due || g.due < first ? first : g.due;
-    const r = room(due);
-    if (r.room >= g.target) { taken.push({ id: g.id, name: g.name, ym: due, amount: g.target }); out.push({ g, status: 'ok', ym: due, room: r.room }); continue; }
-    let later = null;
-    for (const m of r.months.filter((x) => x.ym > due).map((x) => x.ym)) { if (room(m).room >= g.target) { later = m; break; } }
-    if (later) { taken.push({ id: g.id, name: g.name, ym: later, amount: g.target }); out.push({ g, status: 'later', ym: later, due, room: Math.max(0, r.room) }); }
-    else out.push({ g, status: 'short', ym: due, room: Math.max(0, r.room), gap: g.target - Math.max(0, r.room) });
+    const rest = Math.max(0, g.target - (g.saved || 0));
+    const due = !g.due || g.due < cur ? cur : g.due;
+    const car = /רכב|אוטו/.test(g.name || '');
+    const avail = (ym) => { const p = plan(ym); return Math.max(0, p.free - (car ? p.discAvg || 0 : 0) - (used.get(ym) || 0)); };
+    const take = (to) => { let left = rest; for (let m = cur; m <= to && left > 0; m = addMonths(m, 1)) { const a = Math.min(avail(m), left); if (a > 0) { used.set(m, (used.get(m) || 0) + a); left -= a; } } };
+    let got = 0, ym = cur;
+    for (; ym <= due; ym = addMonths(ym, 1)) got += avail(ym);
+    const perMonth = Math.ceil(rest / (monthsBetween(cur, due) + 1) / 100) * 100;
+    if (got >= rest) { take(due); out.push({ g, status: 'ok', ym: due, perMonth }); continue; }
+    let later = null, sumL = got;
+    for (let m = addMonths(due, 1), i = 0; i < 24; m = addMonths(m, 1), i++) { sumL += avail(m); if (sumL >= rest) { later = m; break; } }
+    if (later) { take(later); out.push({ g, status: 'later', ym: later, due, perMonth }); }
+    else { take(due); out.push({ g, status: 'short', ym: due, room: got, gap: rest - got, perMonth }); }
   }
-  return { floor, list: out };
+  return { list: out };
 }
+const monthsBetween = (a, b) => { const [y0, m0] = a.split('-').map(Number); const [y, m] = b.split('-').map(Number); return Math.max(0, (y - y0) * 12 + (m - m0)); };
 
 export function monthLines(s, sc, ym, { mat = maternityEstimate(s, sc), variable = variableBudget(s), over = {} } = {}) {
   const birth = birthMonth(s);
@@ -732,8 +736,8 @@ export function funPlan(s, p = monthPlan(s)) {
   const list = (s.goals || []).filter((g) => !g.deleted && !g.paused).sort((a, b) => (a.priority || 99) - (b.priority || 99));
   const isCar = (g) => /רכב|אוטו/.test(g.name || '');
   const need = (g) => goalNeed(g, p.ym);
-  const fromSavings = (g) => /הכנה ללידה/.test(g.name || ''); // מסוכם: הלידה ממומנת מהחיסכון לחירום, לא מההכנסה
-  const others = sum(list.filter((g) => !isCar(g) && !fromSavings(g)), need);
+  // כל המטרות (כולל הלידה) נחסכות מההכנסה; החיסכון לחירום לא מממן מטרות (דביר, 22/12/2026)
+  const others = sum(list.filter((g) => !isCar(g)), need);
   const carNeed = sum(list.filter(isCar), need);
   const room = p.free - others; // מה שנשאר אחרי המטרות החשובות
   const car = Math.min(carNeed, Math.max(0, room - (p.discAvg || 0)));
