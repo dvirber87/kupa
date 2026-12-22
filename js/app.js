@@ -1303,7 +1303,7 @@ function future(s) {
     </section>
 
     <div class="section-title">כל מה שיש לנו <button class="link" id="accEdit">עדכון</button></div>
-    <section class="card">${Object.values(s.accounts).map((a) => `<div class="item" style="cursor:default"><div class="main"><div class="t">${esc(a.name)}</div><div class="s">נכון ל-${fmtDate(a.asOf)}${a.note ? ' · ' + esc(a.note) : ''}</div></div><span class="amt">${money(a.balance)}</span></div>`).join('')}
+    <section class="card">${Object.entries(s.accounts).map(([k, a]) => `<div class="item" style="cursor:default"><div class="main"><div class="t">${esc(a.name)}</div><div class="s">נכון ל-${fmtDate(a.asOf)}${a.note ? ' · ' + esc(a.note) : ''}</div>${k === 'mortgage' ? propertyLine(s) : ''}</div><span class="amt">${money(a.balance)}</span></div>`).join('')}
       <div class="row" style="margin-top:8px"><b>סה"כ, אחרי המשכנתא (הערכה)</b><b class="gold-t">${money(sum(Object.values(s.accounts), (a) => a.balance))}</b></div></section>`;
 
   const setSand = (k, v) => { sandbox = { ...(sandbox || s.scenario), [k]: v }; render(); };
@@ -1361,6 +1361,14 @@ function roadLine(r) {
     paused: () => '⏸ מוקפא – בלי הפקדות עד שהמטרות שלפניו מכוסות',
   }[r.status]();
   return `<div class="small goal-road">${t}</div>`;
+}
+
+/** שורת הנכס מתחת למשכנתא: כמה נשאר מהשכירות, כמה מהתשלום הוא ריבית, ומתי הריבית מתעדכנת. */
+function propertyLine(s) {
+  const p = calc.propertyInfo(s);
+  if (!p) return '';
+  return `<div class="s">שכירות פחות משכנתא: ${money(p.flow)} בחודש</div>
+    <div class="s">ריבית ≈${money(p.interest)} מתוך ${money(p.pay)}${p.reset ? ' · מתעדכנת ' + fmtDate(p.reset) : ''}</div>`;
 }
 
 function goalsView(s) {

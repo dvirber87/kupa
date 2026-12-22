@@ -591,6 +591,22 @@ export function healthCheck(s) {
 
 /* ---------- חיובים צפויים: מה יורד מהעו"ש בימים הקרובים, ואיפה הנקודה הנמוכה ---------- */
 
+/** הנכס: שכירות מול משכנתא, כמה מהתשלום הוא ריבית (הערכה לפי הריביות השמורות), ומתי הריבית מתעדכנת. */
+export function propertyInfo(s) {
+  const m = s.accounts?.mortgage;
+  const tracks = m?.tracks || [];
+  if (!tracks.length) return null;
+  const live = liveTx(s);
+  const last = (cat) => live.filter((t) => t.cat === cat && !t.pending).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  const rents = live.filter((t) => t.cat === 'in_rent' && t.amount > 0).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 3).map((t) => t.amount).sort((a, b) => a - b);
+  const rent = rents.length ? rents[Math.floor(rents.length / 2)] : 0; // חציון: חודש עם החזר חד-פעמי לא מטה
+  const pay = Math.abs(last('mortgage')?.amount || m.monthly || 0);
+  const total = sum(tracks, (t) => t.balance);
+  const variable = sum(tracks.filter((t) => t.variable), (t) => t.balance);
+  const reset = tracks.map((t) => t.reset).filter((d) => d && d >= todayISO()).sort()[0] || '';
+  return { rent, pay, flow: rent - pay, interest: Math.round(sum(tracks, (t) => t.balance * t.rate / 1200)), variableShare: total ? variable / total : 0, reset };
+}
+
 /** לפי מה שחוזר בעו"ש כל חודש (יום קבוע בחודש), חיובי מקס שכבר ידועים, והוצאה יומיומית לפי הממוצע. */
 export function upcoming(s, days = 14) {
   const DAY = 86400000;
