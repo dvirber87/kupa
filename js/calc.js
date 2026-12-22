@@ -635,7 +635,8 @@ export function upcoming(s, days = 14) {
     for (const ym of [thisMonth(), addMonths(thisMonth(), 1)]) {
       if (ym < sc.peresStart || ym >= addMonths(sc.peresStart, sc.peresCount || 13)) continue;
       const day = ym === sc.peresStart && sc.peresFirstDay ? sc.peresFirstDay : sc.peresDay || 15;
-      const date = ym + '-' + String(day).padStart(2, '0');
+      let date = ym + '-' + String(day).padStart(2, '0');
+      if (date < start && ym === thisMonth()) date = start; // היום עבר ועוד לא ירד – עדיין צפוי
       if (date < start || date > end) continue;
       if (live.some((t) => cm[t.cat]?.name?.includes('פרס') && monthKey(t.date) === ym && t.amount < 0)) continue; // כבר ירד
       events.push({ date, name: 'שכר לימוד פרס', icon: '🎓', amount: -sc.peresMonthly, kind: 'fixed' });
