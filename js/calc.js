@@ -687,3 +687,56 @@ export function upcoming(s, days = 14) {
   return { start, end, asOf: chk.asOf, balance: chk.balance, events, daily, nDays, endBal: bal, low };
 }
 const ag2 = (a) => Math.abs(a);
+
+/* ---------- דף הבית: כמה אפשר להוציא על בילויים (v44) ---------- */
+
+/** הצורך החודשי של מטרת כסף פתוחה (כמו goals.monthlyNeed – כאן כדי לא ליצור תלות בין הקבצים). */
+const goalNeed = (g, ym) => {
+  if (g.kind === 'life' || !(g.target > 0) || (g.saved || 0) >= g.target) return 0;
+  let n = 12;
+  if (g.due) { const [y, m] = g.due.split('-').map(Number); const [y0, m0] = ym.split('-').map(Number); n = Math.max(1, (y - y0) * 12 + (m - m0) + 1); }
+  return Math.ceil(Math.max(0, g.target - (g.saved || 0)) / n / 100) * 100;
+};
+
+/**
+ * הכסף לבילויים החודש, לפי מה שסוכם עם דביר (22/12/2026):
+ * הכנסות − קבועות − הכרחיות (ממוצע) − חיסכון − חיסכון למטרות לפי סדר החשיבות.
+ * הרכב מוותר ראשון: הוא מקבל רק מה שנשאר מעבר לממוצע הבילויים שלכם.
+ */
+export function funPlan(s, p = monthPlan(s)) {
+  const list = (s.goals || []).filter((g) => !g.deleted && !g.paused).sort((a, b) => (a.priority || 99) - (b.priority || 99));
+  const isCar = (g) => /רכב|אוטו/.test(g.name || '');
+  const need = (g) => goalNeed(g, p.ym);
+  const others = sum(list.filter((g) => !isCar(g)), need);
+  const carNeed = sum(list.filter(isCar), need);
+  const room = p.free - others; // מה שנשאר אחרי המטרות החשובות
+  const car = Math.min(carNeed, Math.max(0, room - (p.discAvg || 0)));
+  const budget = Math.max(0, room - car);
+  // carCut = מה שהרכב ויתר עליו לטובת הבילויים (לא מה שחסר לו כי אין מספיק כסף בכלל)
+  return { budget, others, carNeed, car, carCut: Math.min(carNeed, Math.max(0, room)) - car, room };
+}
+
+/** השבוע (ראשון–שבת): התקציב לבילויים השבוע, כמה יצא, ו"אפשר להוציא היום" = מה שנשאר ÷ הימים שנשארו בשבוע. */
+export function homeWeek(s) {
+  const p = monthPlan(s);
+  const f = funPlan(s, p);
+  const w = weekPlan(s, { ...p, free: f.budget });
+  const today = todayISO();
+  const daysLeft = Math.round((new Date(w.to) - new Date(today)) / 86400000) + 1;
+  const today_ = w.left > 0 ? Math.floor(w.left / Math.max(1, daysLeft)) : 0;
+  return { ...w, daysLeft, today: today_, fun: f, plan: p };
+}
+
+/** מה עוד ירד מהעו"ש עד סוף החודש, והיתרה הצפויה ב-1 לחודש הבא. */
+export function monthEnd(s) {
+  const ym = thisMonth();
+  const dim = daysInMonth(ym);
+  const days = Math.max(0, dim - Number(todayISO().slice(8)));
+  const end = ym + '-' + String(dim).padStart(2, '0');
+  const chk = s.accounts.checking;
+  // בלי תאריך יתרה (או יתרה מלפני יותר מחודש) אין על מה לבנות תחזית
+  if (!chk.asOf || daysUntil(chk.asOf) < -31) return { events: [], dailyTotal: 0, endBal: chk.balance, endDate: end, balance: chk.balance, asOf: chk.asOf, none: true };
+  const u = upcoming(s, days);
+  const events = u.events.filter((e) => e.date <= end);
+  return { ...u, events, dailyTotal: u.daily * u.nDays, endDate: end };
+}

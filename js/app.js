@@ -102,18 +102,87 @@ function home(s) {
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'בוקר טוב' : hour < 18 ? 'צהריים טובים' : 'ערב טוב';
 
+  // v44 – לפי ההדמיה שאושרה (22/12/2026): עו"ש במרכז, מה עוד ירד עד סוף החודש, כמה אפשר להוציא היום, מטרות.
   view.innerHTML = `
     <div class="hello"><div>${hello}${config.me ? `, ${esc(config.me)}` : ''}</div>${shopPill(s)}</div>
-    ${heroCard(s)}
-    ${quickActs(s)}
-    ${monthCard(s)}
+    ${homeStrips(s)}
+    ${balanceCard(s)}
+    ${spendToday(s)}
     ${agendaBrief(s)}
-    ${goalChips(s)}
+    ${goalRows(s)}
+    <button class="hm2-link" data-act="balances">בבנק כתוב סכום אחר? ›</button>
   `;
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); act(b.dataset.act); }));
   view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
   $('#agBrief').onclick = () => { agMode = 'day'; agDate = todayISO(); go('agenda'); };
   refreshGoogle();
+}
+
+/** פסים קטנים למעלה – רק כשיש מה לעשות: העו"ש ישן מ-3 ימים (→ ייבוא), או תנועות שמחכות לסיווג. */
+function homeStrips(s) {
+  const chk = s.accounts.checking;
+  const ago = chk.asOf ? -daysUntil(chk.asOf) : null;
+  const out = [];
+  if (ago == null || ago > 3) out.push(`<button class="hm2-strip warn" data-act="import"><span>העו"ש נכון ל-${chk.asOf ? fmtDate(chk.asOf).slice(0, 5) : '—'}${ago ? ` · לפני ${ago} ימים` : ''}</span><b>לייבא ›</b></button>`);
+  const unc = s.transactions.filter((t) => !t.deleted && !t.excluded && t.cat === 'uncat' && t.amount < 0 && monthKey(t.date) === thisMonth()).length;
+  if (unc) out.push(`<button class="hm2-strip" data-act="uncat"><span>${unc === 1 ? 'תנועה אחת מחכה' : `${unc} תנועות מחכות`} לסיווג</span><b>לסווג ›</b></button>`);
+  return out.join('');
+}
+
+/** העו"ש עכשיו, ומתחתיו מה עוד ירד עד סוף החודש ומה צפוי ב-31 (calc.monthEnd). */
+function balanceCard(s) {
+  const chk = s.accounts.checking;
+  const m = calc.monthEnd(s);
+  const sgn = (a) => `<bdi dir="ltr">${a < 0 ? '−' : '+'}${nis(Math.abs(a))}</bdi>`;
+  const ev = m.events.slice(0, 4).map((e) => `<div class="hm2-r"><span>${fmtDate(e.date).slice(0, 5)} · ${esc(e.name)}</span><span class="${e.amount > 0 ? 'ok-t' : ''}">${sgn(e.amount)}</span></div>`).join('');
+  const more = m.events.length > 4 ? `<div class="hm2-r muted"><span>ועוד ${m.events.length - 4} חיובים</span><span>${sgn(sum(m.events.slice(4), (e) => e.amount))}</span></div>` : '';
+  const daily = m.dailyTotal ? `<div class="hm2-r muted"><span>סופר, דלק ובילויים (לפי הממוצע)</span><span>≈ ${sgn(-m.dailyTotal)}</span></div>` : '';
+  const list = !m.none && (ev || more || daily) ? `<div class="hm2-list"><div class="hm2-lh">עד סוף החודש</div>${ev}${more}${daily}
+      <div class="hm2-r hm2-tot ${m.endBal < 0 ? 'bad-t' : ''}"><span>צפוי ב-${fmtDate(m.endDate).slice(0, 5)}</span><span>≈ <bdi dir="ltr">${m.endBal < 0 ? '−' : ''}${nis(Math.abs(m.endBal))}</bdi></span></div></div>` : '';
+  return `<section class="card hm2-bal">
+    <button class="hm2-top" data-act="balances"><span class="hm-k">בעו"ש עכשיו</span><b class="hm-bal ${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</b></button>
+    ${list}
+  </section>`;
+}
+
+/** כמה אפשר להוציא היום על בילויים: תקציב שבועי (calc.homeWeek), מתאפס ביום ראשון. */
+function spendToday(s) {
+  const w = calc.homeWeek(s);
+  if (!(w.budget > 0)) {
+    const why = w.fun.carCut > 0 ? 'גם אחרי שהחיסכון לרכב ירד, ' : '';
+    return `<button class="card hm2-fun none" data-act="money"><span class="hm2-fk">השבוע אין תקציב לבילויים</span>
+      <span class="hm2-fs">${why}${w.fun.room > 0 ? 'מה שנשאר החודש הולך לחיסכון למטרות' : 'ההכנסות החודש מכסות רק קבועות, הכרחיות וחיסכון'}${w.spent > 0 ? ` · יצא השבוע ${nis(w.spent)}` : ''} ›</span></button>`;
+  }
+  const pct = w.budget ? w.spent / w.budget : 0;
+  return `<button class="card hm2-fun" data-act="money">
+    <span class="hm2-fh"><span class="hm2-fk">אפשר להוציא היום</span><b class="${w.left < 0 ? 'bad-t' : ''}">${nis(w.today)}</b></span>
+    <span class="bar ${pct > 1 ? 'bad' : pct > 0.85 ? 'warn' : ''}"><span style="width:${clamp(pct * 100, 0, 100)}%"></span></span>
+    <span class="hm2-fs"><span>השבוע: יצא ${nis(w.spent)} מתוך ${nis(w.budget)}</span><span>${w.left >= 0 ? `נשאר ${nis(w.left)}` : `עברתם ב-${nis(-w.left)}`} · ${w.daysLeft === 1 ? 'יום אחרון' : `${w.daysLeft} ימים`}</span></span>
+    ${w.fun.carCut > 0 ? `<span class="hm2-fn">החיסכון לרכב ירד החודש ב-${nis(w.fun.carCut)} כדי להשאיר לבילויים</span>` : ''}
+  </button>`;
+}
+
+/** המטרות בשורות: שם, פס התקדמות, ומצב במילה אחת לפי "הדרך" (calc.goalRoad). */
+function goalRows(s) {
+  const list = goals.live(s).slice(0, 4);
+  if (!list.length) return '';
+  const road = new Map(calc.goalRoad(s).list.map((r) => [r.g.id, r]));
+  const short = (n) => n.replace(/ לפני הלידה| ללידה| בחו"ל/g, '').replace(/^הכנה$/, 'לידה');
+  const mm = (ym) => `${ym.slice(5)}/${ym.slice(2, 4)}`;
+  const k = (v) => (v >= 100000 ? `₪${(v / 100000).toFixed(1).replace(/\.0$/, '')}K` : nis(v));
+  return `<section class="card hm2-goals"><div class="hm2-lh">מטרות</div>${list.map((g) => {
+    const r = road.get(g.id);
+    const pct = Math.round(goals.progress(g) * 100);
+    const [cls, txt] = goals.isLife(g) ? ['', goals.steps(g).length ? `${pct}%` : '']
+      : g.paused || r?.status === 'paused' ? ['muted', 'מושהה']
+      : !(g.target > 0) || r?.status === 'undefined' ? ['muted', 'להגדיר']
+      : (g.saved || 0) >= g.target ? ['ok-t', 'הושלם ✓']
+      : r?.status === 'ok' ? ['ok-t', 'בדרך']
+      : r?.status === 'later' ? ['warn-t', `ב-${mm(r.ym)}`]
+      : r?.status === 'short' ? ['warn-t', `חסר ${k(r.gap)}`] : ['', `${pct}%`];
+    const bar = cls === 'warn-t' ? 'warn' : 'ok';
+    return `<button class="hm2-g" data-goal="${g.id}"><span>${esc(short(g.name))}</span><span class="bar ${bar}"><span style="width:${clamp(pct, 0, 100)}%"></span></span><span class="${cls}">${txt}</span></button>`;
+  }).join('')}</section>`;
 }
 
 /** למעלה: היתרה בעו"ש, ומתחתיה הערכה לנקודה הכי נמוכה בשבועיים הקרובים (calc.upcoming – כולל ממוצע הוצאות יומי). */
