@@ -149,9 +149,11 @@ function balanceCard(s) {
 function spendToday(s) {
   const w = calc.homeWeek(s);
   if (!(w.budget > 0)) {
-    const why = w.fun.carCut > 0 ? 'גם אחרי שהחיסכון לרכב ירד, ' : '';
+    const why = w.fun.budget > 0 ? `הסכום לבילויים של החודש (${nis(w.fun.budget)}) כבר יצא`
+      : w.fun.room > 0 ? 'מה שנשאר החודש הולך לחיסכון למטרות'
+      : 'ההכנסות החודש מכסות רק קבועות, הכרחיות וחיסכון';
     return `<button class="card hm2-fun none" data-act="money"><span class="hm2-fk">השבוע אין תקציב לבילויים</span>
-      <span class="hm2-fs">${why}${w.fun.room > 0 ? 'מה שנשאר החודש הולך לחיסכון למטרות' : 'ההכנסות החודש מכסות רק קבועות, הכרחיות וחיסכון'}${w.spent > 0 ? ` · יצא השבוע ${nis(w.spent)}` : ''} ›</span></button>`;
+      <span class="hm2-fs">${why}${w.spent > 0 ? ` · יצא השבוע ${nis(w.spent)}` : ''} ›</span></button>`;
   }
   const pct = w.budget ? w.spent / w.budget : 0;
   return `<button class="card hm2-fun" data-act="money">
