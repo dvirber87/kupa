@@ -1002,3 +1002,35 @@ details.fold[open] .fold-ch { transform: rotate(-90deg); }
 .hm2-g .bar{display:block}
 .hm2-g>span:last-child{font-size:12.5px;white-space:nowrap}
 .hm2-link{display:block;margin:6px auto 4px;background:none;border:0;color:var(--gold-t);font:inherit;font-size:13px;cursor:pointer}.hm2-g>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* v48 – דף הבית: עו"ש בלי כרטיס, ימי השבוע ורצף, הצעד של היום, מטרות בלי שורות ריקות */
+.hm3-bal{display:flex;flex-direction:column;align-items:stretch;gap:2px;width:100%;margin:4px 0 14px;padding:0 2px;background:none;border:0;font:inherit;color:inherit;text-align:right;cursor:pointer}
+.hm3-end{display:flex;justify-content:space-between;gap:10px;margin-top:6px;font-size:13px;color:var(--ink3)}
+.hm3-end>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm3-end b{font-weight:600;white-space:nowrap;color:var(--ink2)}
+.hm3-fun{display:flex;flex-direction:column;gap:10px;width:100%;margin:0 0 12px;padding:16px;border:0;font:inherit;text-align:right;cursor:pointer;background:color-mix(in srgb,var(--ok) 13%,var(--card));color:var(--ok)}
+.hm3-fun.over{background:color-mix(in srgb,var(--warn) 15%,var(--card));color:var(--warn)}
+.hm3-fun .hm2-fh b{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+.hm3-days{display:flex;gap:6px}
+.hm3-d{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;line-height:1.2;opacity:.85}
+.hm3-d i{display:block;width:100%;height:8px;border-radius:4px;background:var(--card)}
+.hm3-d.s-ok i{background:currentColor}
+.hm3-d.s-over i{background:var(--warn)}
+.hm3-d.s-today{font-weight:700;opacity:1}
+.hm3-d.s-today i{background:none;box-shadow:inset 0 0 0 1.5px currentColor}
+.hm3-d.s-future{color:var(--ink3)}
+.hm3-fs{font-size:13px}
+.hm3-step{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 12px;padding:12px 14px;border:0;font:inherit;color:var(--ink);text-align:right;cursor:pointer}
+.hm3-si{flex:none;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;background:color-mix(in srgb,var(--gold) 16%,transparent);color:var(--gold-t)}
+.hm3-st{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.hm3-st small{font-size:13px;color:var(--ink3)}
+.hm3-go{font-size:14px;font-weight:600;color:var(--gold-t);white-space:nowrap}
+.hm3-step.warn .hm3-si{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.hm3-step.warn .hm3-go{color:var(--warn)}
+.hm3-goals{padding:14px 16px;margin:12px 0 6px}
+.hm3-h{font-weight:600;margin-bottom:6px}
+.hm3-g{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;padding:7px 0;background:none;border:0;font:inherit;font-size:14px;color:var(--ink);text-align:right;cursor:pointer}
+.hm3-g>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm3-g small{color:var(--ink3);font-size:12.5px}
+.hm3-g>span:last-child{font-size:13px;white-space:nowrap}
+.hm3-more{display:block;width:100%;margin-top:6px;padding:8px 0 0;border:0;border-top:1px solid var(--line);background:none;font:inherit;font-size:13px;color:var(--ink3);text-align:right;cursor:pointer}
