@@ -105,12 +105,11 @@ function home(s) {
   // v44 – לפי ההדמיה שאושרה (22/12/2026): עו"ש במרכז, מה עוד ירד עד סוף החודש, כמה אפשר להוציא היום, מטרות.
   view.innerHTML = `
     <div class="hello"><div>${hello}${config.me ? `, ${esc(config.me)}` : ''}</div>${shopPill(s)}</div>
-    ${homeStrips(s)}
     ${balanceCard(s)}
     ${spendToday(s)}
+    ${stepCard(s)}
     ${agendaBrief(s)}
     ${goalRows(s)}
-    <button class="hm2-link" data-act="bankgap">בבנק כתוב סכום אחר? ›</button>
   `;
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); act(b.dataset.act); }));
   view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
@@ -118,31 +117,41 @@ function home(s) {
   refreshGoogle();
 }
 
-/** פסים קטנים למעלה – רק כשיש מה לעשות: העו"ש ישן מ-3 ימים (→ ייבוא), או תנועות שמחכות לסיווג. */
-function homeStrips(s) {
+/** "הצעד של היום": פעולה אחת בלבד, החשובה ביותר – עו"ש ישן (מעל 3 ימים) → ייבוא, אחרת תנועות שמחכות לסיווג. כשאין – לא מוצג. */
+function stepCard(s) {
   const chk = s.accounts.checking;
   const ago = chk.asOf ? -daysUntil(chk.asOf) : null;
-  const out = [];
-  if (ago == null || ago > 3) out.push(`<button class="hm2-strip warn" data-act="import"><span>העו"ש נכון ל-${chk.asOf ? fmtDate(chk.asOf).slice(0, 5) : '—'}${ago ? ` · לפני ${ago} ימים` : ''}</span><b>לייבא ›</b></button>`);
-  const unc = s.transactions.filter((t) => !t.deleted && !t.excluded && t.cat === 'uncat' && t.amount < 0 && monthKey(t.date) === thisMonth()).length;
-  if (unc) out.push(`<button class="hm2-strip" data-act="uncat"><span>${unc === 1 ? 'תנועה אחת מחכה' : `${unc} תנועות מחכות`} לסיווג</span><b>לסווג ›</b></button>`);
-  return out.join('');
+  const card = (act, ic, cls, sub, go) => `<button class="card hm3-step ${cls}" data-act="${act}"><span class="hm3-si">${ic}</span><span class="hm3-st"><b>הצעד של היום</b><small>${sub}</small></span><span class="hm3-go">${go}</span></button>`;
+  if (ago == null || ago > 3) return card('import', '⇪', 'warn', `העו"ש נכון ל-${chk.asOf ? fmtDate(chk.asOf).slice(0, 5) : '—'}${ago ? ` · לפני ${ago} ימים` : ''}`, 'לייבא');
+  const unc = s.transactions.filter((t) => !t.deleted && !t.excluded && t.cat === 'uncat' && t.amount < 0 && monthKey(t.date) === thisMonth());
+  if (unc.length) return card('uncat', '🏷', '', `${unc.length === 1 ? 'קנייה אחת' : `${unc.length} קניות`} של ${nis(-sum(unc, (t) => t.amount))} ${unc.length === 1 ? 'מחכה' : 'מחכות'} לסיווג`, 'לסווג');
+  return '';
 }
 
-/** העו"ש עכשיו, ומתחתיו מה עוד ירד עד סוף החודש ומה צפוי ב-31 (calc.monthEnd). */
+/** העו"ש עכשיו, ושורה אחת: מה צפוי בסוף החודש. נגיעה פותחת את הפירוט (calc.monthEnd). */
 function balanceCard(s) {
   const chk = s.accounts.checking;
   const m = calc.monthEnd(s);
+  const names = m.events.slice(0, 2).map((e) => e.name.replace(/^שכר לימוד /, '').replace(/ שעוד לא ירדו$/, '')).concat(m.dailyTotal ? ['יומיומי'] : []);
+  const line = !m.none && names.length ? `<span class="hm3-end"><span>עד סוף החודש: ${esc(names.join(', '))}</span><b class="${m.endBal < 0 ? 'bad-t' : ''}">ב-${fmtDate(m.endDate).slice(0, 5)} ≈ <bdi dir="ltr">${m.endBal < 0 ? '−' : ''}${nis(Math.abs(m.endBal))}</bdi> ‹</b></span>` : '';
+  return `<button class="hm3-bal" data-act="monthend"><span class="hm-k">בעו"ש עכשיו</span><b class="hm-bal ${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</b>${line}</button>`;
+}
+
+/** הפירוט של "עד סוף החודש", ומשם גם "בבנק כתוב סכום אחר?". */
+function openMonthEnd() {
+  const s = getState();
+  const chk = s.accounts.checking;
+  const m = calc.monthEnd(s);
   const sgn = (a) => `<bdi dir="ltr">${a < 0 ? '−' : '+'}${nis(Math.abs(a))}</bdi>`;
-  const ev = m.events.slice(0, 4).map((e) => `<div class="hm2-r"><span>${fmtDate(e.date).slice(0, 5)} · ${esc(e.name)}</span><span class="${e.amount > 0 ? 'ok-t' : ''}">${sgn(e.amount)}</span></div>`).join('');
-  const more = m.events.length > 4 ? `<div class="hm2-r muted"><span>ועוד ${m.events.length - 4} חיובים</span><span>${sgn(sum(m.events.slice(4), (e) => e.amount))}</span></div>` : '';
+  const rows = m.events.map((e) => `<div class="hm2-r"><span>${fmtDate(e.date).slice(0, 5)} · ${esc(e.name)}</span><span class="${e.amount > 0 ? 'ok-t' : ''}">${sgn(e.amount)}</span></div>`).join('');
   const daily = m.dailyTotal ? `<div class="hm2-r muted"><span>סופר, דלק ובילויים (לפי הממוצע)</span><span>≈ ${sgn(-m.dailyTotal)}</span></div>` : '';
-  const list = !m.none && (ev || more || daily) ? `<div class="hm2-list"><div class="hm2-lh">עד סוף החודש</div>${ev}${more}${daily}
-      <div class="hm2-r hm2-tot ${m.endBal < 0 ? 'bad-t' : ''}"><span>צפוי ב-${fmtDate(m.endDate).slice(0, 5)}</span><span>≈ <bdi dir="ltr">${m.endBal < 0 ? '−' : ''}${nis(Math.abs(m.endBal))}</bdi></span></div></div>` : '';
-  return `<section class="card hm2-bal">
-    <button class="hm2-top" data-act="balances"><span class="hm-k">בעו"ש עכשיו</span><b class="hm-bal ${chk.balance < 0 ? 'bad-t' : ''}">${money(chk.balance)}</b></button>
-    ${list}
-  </section>`;
+  openSheet(`<h3>עד סוף החודש</h3>
+    <p class="src">בעו"ש ${money(chk.balance)}, נכון ל-${fmtDate(chk.asOf)}</p>
+    ${m.none ? '<p class="muted">אין עדיין יתרה עדכנית. כדאי לייבא מהבנק.</p>' : `<div class="hm2-list">${rows}${daily}
+      <div class="hm2-r hm2-tot ${m.endBal < 0 ? 'bad-t' : ''}"><span>צפוי ב-${fmtDate(m.endDate).slice(0, 5)}</span><span>≈ <bdi dir="ltr">${m.endBal < 0 ? '−' : ''}${nis(Math.abs(m.endBal))}</bdi></span></div></div>`}
+    <button class="btn ghost block" id="meGap" style="margin-top:14px">בבנק כתוב סכום אחר?</button>`, (root) => {
+    $('#meGap', root).onclick = openBankGap;
+  });
 }
 
 /** כמה אפשר להוציא היום על בילויים: תקציב שבועי (calc.homeWeek), מתאפס ביום ראשון. */
@@ -155,36 +164,41 @@ function spendToday(s) {
     return `<button class="card hm2-fun none" data-act="money"><span class="hm2-fk">השבוע אין תקציב לבילויים</span>
       <span class="hm2-fs">${why}${w.spent > 0 ? ` · יצא השבוע ${nis(w.spent)}` : ''} ›</span></button>`;
   }
-  const pct = w.budget ? w.spent / w.budget : 0;
-  return `<button class="card hm2-fun" data-act="money">
-    <span class="hm2-fh"><span class="hm2-fk">אפשר להוציא היום</span><b class="${w.left < 0 ? 'bad-t' : ''}">${nis(w.today)}</b></span>
-    <span class="bar ${pct > 1 ? 'bad' : pct > 0.85 ? 'warn' : ''}"><span style="width:${clamp(pct * 100, 0, 100)}%"></span></span>
-    <span class="hm2-fs"><span>השבוע: יצא ${nis(w.spent)} מתוך ${nis(w.budget)}</span><span>${w.left >= 0 ? `נשאר ${nis(w.left)}` : `עברתם ב-${nis(-w.left)}`} · ${w.daysLeft === 1 ? 'יום אחרון' : `${w.daysLeft} ימים`}</span></span>
-    ${w.fun.carCut > 0 ? `<span class="hm2-fn">החיסכון לרכב ירד החודש ב-${nis(w.fun.carCut)} כדי להשאיר לבילויים</span>` : ''}
+  const DAYN = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+  const dots = (w.days || []).map((d) => `<span class="hm3-d s-${d.st}"><i></i>${d.st === 'today' ? 'היום' : DAYN[new Date(d.date + 'T00:00:00Z').getUTCDay()]}</span>`).join('');
+  const streak = w.streak === 1 ? 'יום אחד' : w.streak === 2 ? 'יומיים' : `${w.streak} ימים`;
+  const sub = w.left < 0 ? `עברתם את השבוע ב-${nis(-w.left)}`
+    : `${w.streak ? `🔥 ${streak} ברצף בתוך התקציב · ` : ''}נשארו ${nis(w.left)} לשבוע`;
+  return `<button class="card hm3-fun ${w.left < 0 ? 'over' : ''}" data-act="money">
+    <span class="hm2-fh"><span class="hm2-fk">אפשר להוציא היום</span><b>${nis(w.today)}</b></span>
+    ${dots ? `<span class="hm3-days">${dots}</span>` : ''}
+    <span class="hm3-fs">${sub}</span>
   </button>`;
 }
 
-/** המטרות בשורות: שם, פס התקדמות, ומצב במילה אחת לפי "הדרך" (calc.goalRoad). */
+/** המטרות: רק מטרות שיש להן סכום (או צעדים), במצב במילה אחת לפי "הדרך" (calc.goalRoad). השאר – שורה אחת. */
 function goalRows(s) {
-  const list = goals.live(s).slice(0, 4);
-  if (!list.length) return '';
+  const all = goals.live(s).filter((g) => !g.paused);
+  const shown = all.filter((g) => (!goals.isLife(g) && g.target > 0) || (goals.isLife(g) && goals.steps(g).length)).slice(0, 3);
+  const rest = all.length - shown.length;
+  if (!all.length) return '';
   const road = new Map(calc.goalRoad(s).list.map((r) => [r.g.id, r]));
   const short = (n) => n.replace(/ לפני הלידה| ללידה| בחו"ל/g, '').replace(/^הכנה$/, 'לידה');
   const mm = (ym) => `${ym.slice(5)}/${ym.slice(2, 4)}`;
-  const k = (v) => (v >= 100000 ? `₪${(v / 100000).toFixed(1).replace(/\.0$/, '')}K` : nis(v));
-  return `<section class="card hm2-goals"><div class="hm2-lh">מטרות</div>${list.map((g) => {
+  const rows = shown.map((g) => {
     const r = road.get(g.id);
     const pct = Math.round(goals.progress(g) * 100);
-    const [cls, txt] = goals.isLife(g) ? ['', goals.steps(g).length ? `${pct}%` : '']
-      : g.paused || r?.status === 'paused' ? ['muted', 'מושהה']
-      : !(g.target > 0) || r?.status === 'undefined' ? ['muted', 'להגדיר']
-      : (g.saved || 0) >= g.target ? ['ok-t', 'הושלם ✓']
-      : r?.status === 'ok' ? ['ok-t', 'בדרך']
+    const what = goals.isLife(g) ? `${goals.steps(g).filter((x) => x.done).length} מתוך ${goals.steps(g).length} צעדים`
+      : `${nis(g.target)}${g.due ? ` עד ${monthName(g.due)}` : ''}`;
+    const [cls, txt] = goals.isLife(g) ? ['', `${pct}%`]
+      : (g.saved || 0) >= g.target ? ['ok-t', '✓ הושלם']
+      : r?.status === 'ok' ? ['ok-t', '✓ מכוסה']
       : r?.status === 'later' ? ['warn-t', `ב-${mm(r.ym)}`]
-      : r?.status === 'short' ? ['warn-t', `חסר ${k(r.gap)}`] : ['', `${pct}%`];
-    const bar = cls === 'warn-t' ? 'warn' : 'ok';
-    return `<button class="hm2-g" data-goal="${g.id}"><span>${esc(short(g.name))}</span><span class="bar ${bar}"><span style="width:${clamp(pct, 0, 100)}%"></span></span><span class="${cls}">${txt}</span></button>`;
-  }).join('')}</section>`;
+      : r?.status === 'short' ? ['warn-t', `חסרים ${nis(r.gap)}`] : ['', `${pct}%`];
+    return `<button class="hm3-g" data-goal="${g.id}"><span>${g.icon ? `${g.icon} ` : ''}${esc(short(g.name))} <small>· ${what}</small></span><span class="${cls}">${txt}</span></button>`;
+  }).join('');
+  const more = rest > 0 ? `<button class="hm3-more" data-act="goals">${rest === 1 ? 'ועוד מטרה אחת מחכה לסכום' : `ועוד ${rest} מטרות מחכות לסכום`} ‹</button>` : '';
+  return `<section class="card hm3-goals"><div class="hm3-h">מטרות</div>${rows}${more}</section>`;
 }
 
 /** למעלה: היתרה בעו"ש, ומתחתיה הערכה לנקודה הכי נמוכה בשבועיים הקרובים (calc.upcoming – כולל ממוצע הוצאות יומי). */
@@ -396,6 +410,7 @@ function act(what, extra) {
   if (what === 'import') return openImport();
   if (what === 'balances') return openBalances();
   if (what === 'bankgap') return openBankGap();
+  if (what === 'monthend') return openMonthEnd();
   if (what === 'uncat') return openUncat();
   if (what === 'decision') return openDecision();
   if (what === 'tx') return openTxList({ id: extra?.id });
@@ -436,7 +451,7 @@ function moneyView(s) {
   const others = Object.entries(ms.byCat).filter(([k]) => !['variable'].includes(cm[k]?.group) && !fixed.some((f) => f.cat.id === k));
   const essL = env.list.filter((e) => e.essential), discL = env.list.filter((e) => !e.essential);
   const discSpent = sum(discL, (e) => e.budget - e.left);
-  const flex = moneyMonth === thisMonth() ? calc.monthPlan(s).free : null; // הגמיש של החודש – אותו מספר כמו בבית
+  const flex = moneyMonth === thisMonth() ? (() => { const f = calc.funPlan(s); return f.room > 0 ? f.budget : calc.monthPlan(s).free; })() : null; // הסכום לבילויים החודש – אותו מספר כמו בבית ובתקציב
   const pctOf = (l) => { const b = sum(l, (e) => e.budget); return b ? sum(l, (e) => e.budget - e.left) / b : 0; };
   // כל חלק מקופל לשורה אחת עם הסיכום שלו; נפתח בנגיעה (והמצב נשמר בין רינדורים)
   const fold = (key, title, list, total, pct, body, payBar = false) => {
@@ -491,7 +506,10 @@ function envRow(e) {
 
 /** מסך "כסף": התקציב של החודש בשכבות – מאיפה מגיע ה"פנוי". */
 function planCard(s) {
-  const p = calc.monthPlan(s);
+  const w = calc.homeWeek(s); // אותו חישוב כמו בדף הבית – מספר אחד לבילויים בכל האפליקציה
+  const p = w.plan, f = w.fun;
+  const goalSave = p.free > 0 ? Math.max(0, p.free - f.budget) : 0;
+  const goalWhy = [f.others > 0 ? 'מטרות' : '', f.car > 0 ? 'רכב' : ''].filter(Boolean).join(', ');
   const ln = (label, v, cls = '', sub = '') => `<div class="pl-row ${cls}"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><b>${v}</b></div>`;
   return `<div class="section-title">התקציב של החודש</div>
     <section class="card plan">
@@ -499,8 +517,9 @@ function planCard(s) {
       ${ln('− קבועות', money(p.fixed), '', esc(p.fixedLines.slice(0, 3).map((x) => x[0]).join(', ')))}
       ${ln('− הכרחיות', money(p.essentials), '', p.avgMonths.length ? `ממוצע ${p.avgMonths.length} חודשים` : 'לפי התקציב')}
       ${ln('− חיסכון', money(p.saving), '', esc(p.savingLines.map((x) => x[0]).join(', ') || 'לא הוגדר יעד'))}
-      ${ln('= נשאר לבילויים ופינוקים', money(p.free), `pl-free ${p.free < 0 ? 'bad-t' : ''}`)}
-      <div class="pl-day">${p.free > 0 ? `${p.left > 0 ? `נשאר ${nis(p.left)} · אפשר <b>${nis(p.perDay)}</b> ליום (${p.daysLeft} ימים)` : 'הפנוי של החודש נגמר'}` : `חסרים ${nis(-p.free)} – יוצאים מהחיסכון לחירום`}</div>
+      ${goalSave ? ln('− חיסכון למטרות', money(goalSave), '', esc(goalWhy)) : ''}
+      ${ln('= נשאר לבילויים ופינוקים', money(p.free > 0 ? f.budget : p.free), `pl-free ${p.free < 0 ? 'bad-t' : ''}`)}
+      <div class="pl-day">${p.free > 0 ? (w.budget > 0 ? `השבוע נשארו ${nis(Math.max(0, w.left))} · אפשר <b>${nis(w.today)}</b> היום` : 'הפנוי של החודש נגמר') : `חסרים ${nis(-p.free)} – יוצאים מהחיסכון לחירום`}</div>
       ${p.essOver ? `<div class="src">ההכרחיות עברו את הממוצע ב-${nis(p.essOver)}, וזה ירד מהפנוי.</div>` : ''}
       <div class="src">${p.free > 0 && p.left > 0 ? `כל שקל שלא יוצא על בילויים נשאר כחיסכון נוסף בסוף החודש.` : ''}</div>
       <button class="btn ghost block lev-open" data-act="levers">${p.free < (p.discAvg || 0) ? '🎚 איך סוגרים את הפער' : '🎚 מה קורה אם משנים משהו'} ›</button>

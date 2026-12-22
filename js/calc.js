@@ -528,7 +528,17 @@ export function weekPlan(s, p = monthPlan(s)) {
   const leftAtStart = p.free - before;
   const budget = Math.max(0, Math.round((leftAtStart * (dd(from, to) + 1)) / (dd(from, mEnd) + 1)));
   const spent = spentIn(from, today);
-  return { from, to, budget, spent, left: budget - spent, resetsSunday: we <= mEnd };
+  // ימי השבוע: יום "בתוך התקציב" = מה שיצא מתחילת השבוע עד סופו לא עבר את החלק היחסי של התקציב עד אותו יום
+  const nDays = dd(from, to) + 1;
+  const days = [];
+  for (let i = 0; i < nDays; i++) {
+    const d = iso(new Date(from).getTime() + i * day);
+    const st = d > today ? 'future' : d === today ? 'today' : spentIn(from, d) <= (budget * (i + 1)) / nDays ? 'ok' : 'over';
+    days.push({ date: d, st });
+  }
+  let streak = 0;
+  for (const x of days.filter((x) => x.st === 'ok' || x.st === 'over').reverse()) { if (x.st !== 'ok') break; streak++; }
+  return { from, to, budget, spent, left: budget - spent, resetsSunday: we <= mEnd, days, streak };
 }
 /* ---------- בדיקת תקינות: מה כנראה לא מדויק בנתונים, ואיך לתקן ---------- */
 
