@@ -1375,7 +1375,7 @@ function future(s) {
     </section>
 
     <div class="section-title">כל מה שיש לנו <button class="link" id="accEdit">עדכון</button></div>
-    <section class="card">${Object.entries(s.accounts).map(([k, a]) => `<div class="item" style="cursor:default"><div class="main"><div class="t">${esc(a.name)}</div><div class="s">נכון ל-${fmtDate(a.asOf)}${a.note ? ' · ' + esc(a.note) : ''}</div>${k === 'mortgage' ? propertyLine(s) : ''}</div><span class="amt">${money(a.balance)}</span></div>`).join('')}
+    <section class="card">${Object.entries(s.accounts).map(([k, a]) => `<div class="item" style="cursor:default"><div class="main"><div class="t">${esc(accName(a))}</div><div class="s">נכון ל-${fmtDate(a.asOf)}${a.note ? ' · ' + esc(a.note) : ''}</div>${k === 'mortgage' ? propertyLine(s) : ''}${k === 'cushion' ? fundsLine(a) : ''}</div><span class="amt">${money(a.balance)}</span></div>`).join('')}
       <div class="row" style="margin-top:8px"><b>סה"כ, אחרי המשכנתא (הערכה)</b><b class="gold-t">${money(sum(Object.values(s.accounts), (a) => a.balance))}</b></div></section>`;
 
   const setSand = (k, v) => { sandbox = { ...(sandbox || s.scenario), [k]: v }; render(); };
@@ -1441,6 +1441,16 @@ function propertyLine(s) {
   if (!p) return '';
   return `<div class="s">שכירות פחות משכנתא: ${money(p.flow)} בחודש</div>
     <div class="s">ריבית ≈${money(p.interest)} מתוך ${money(p.pay)}${p.reset ? ' · מתעדכנת ' + fmtDate(p.reset) : ''}</div>`;
+}
+
+/** השם הישן שנשמר בנתונים ("כרית") מוצג כ"חיסכון לחירום". */
+const accName = (a) => String(a.name || '').replace(/^כרית/, 'חיסכון לחירום');
+
+/** הקרנות שמרכיבות את החיסכון לחירום – מוצגות רק כשהסכום שלהן תואם ליתרה. */
+function fundsLine(a) {
+  const f = a.funds || [];
+  if (!f.length || Math.abs(sum(f, (x) => x.balance) - a.balance) > 100) return '';
+  return `<div class="s">${f.map((x) => `${esc(x.name)} ${nis(x.balance)}`).join(' · ')}</div>`;
 }
 
 function goalsView(s) {
@@ -1714,7 +1724,7 @@ function openBankGap() {
 function openBalances() {
   const s = getState();
   openSheet(`<h3>עדכון יתרות</h3><p class="src">עו"ש מתעדכן לבד מהייבוא. כאן אפשר לעדכן ידנית (למשל אחרי העברה מהחיסכון לחירום).</p>
-    ${Object.entries(s.accounts).map(([k, a]) => `<label class="f">${esc(a.name)} <span class="src">(נכון ל-${fmtDate(a.asOf)})</span></label><input class="in" data-acc="${k}" inputmode="decimal" value="${(a.balance / 100).toFixed(2)}" style="direction:ltr;text-align:right">`).join('')}
+    ${Object.entries(s.accounts).map(([k, a]) => `<label class="f">${esc(accName(a))} <span class="src">(נכון ל-${fmtDate(a.asOf)})</span></label><input class="in" data-acc="${k}" inputmode="decimal" value="${(a.balance / 100).toFixed(2)}" style="direction:ltr;text-align:right">`).join('')}
     <button class="btn block" id="bs" style="margin-top:14px">שמירה (תאריך: היום)</button>`, (root) => {
     $('#bs', root).onclick = () => {
       update((st) => root.querySelectorAll('[data-acc]').forEach((i) => { const a = st.accounts[i.dataset.acc]; const v = toAg(i.value); if (v !== a.balance) { a.balance = v; a.asOf = todayISO(); a.note = 'עודכן ידנית'; touch(a); } }));

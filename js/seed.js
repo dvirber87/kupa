@@ -62,7 +62,7 @@ export function makeSeedState() {
     profile: { text: '', updatedAt: OLD },
     settings: { floor: toAg(30000), essential: toAg(10000), payday: 9, dueDate: '', names: ['אני', 'בן/בת זוג'], cardLabels: {}, updatedAt: OLD },
     accounts: {
-      checking: acc('עו"ש'), cushion: acc('כרית – קרן כספית'), excellence: { ...acc('תיק השקעות'), monthly: 0 },
+      checking: acc('עו"ש'), cushion: acc('חיסכון לחירום – קרן כספית'), excellence: { ...acc('תיק השקעות'), monthly: 0 },
       hishtalmut: acc('קרן השתלמות'), pension: acc('פנסיה'), dimona: acc('נכס'), mortgage: { ...acc('משכנתא'), monthly: 0 },
     },
     scenario: {

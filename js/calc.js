@@ -408,7 +408,7 @@ export function advice(s) {
   const tp = todayPicture(s);
   const today = todayISO();
   const P = partner(s);
-  // 1. הכרית מול הרצפה
+  // 1. החיסכון לחירום מול הקו האדום
   if (tp.fc.floorBreak) {
     const dec = topDecision(s);
     const best = dec.options.find((o) => o.rec);
@@ -453,7 +453,7 @@ export function advice(s) {
   return out.sort((a, b) => b.pri - a.pri);
 }
 
-/** "אפשר להרשות?" – השפעה על המעטפה, על הכרית ועל הרצפה. */
+/** "אפשר להרשות?" – השפעה על המעטפה, על החיסכון לחירום ועל הקו האדום. */
 export function canAfford(s, { amount, payments = 1, cat = 'misc', month = thisMonth() }) {
   const per = Math.round(amount / payments);
   const base = forecast(s);
@@ -722,7 +722,8 @@ export function funPlan(s, p = monthPlan(s)) {
   const list = (s.goals || []).filter((g) => !g.deleted && !g.paused).sort((a, b) => (a.priority || 99) - (b.priority || 99));
   const isCar = (g) => /רכב|אוטו/.test(g.name || '');
   const need = (g) => goalNeed(g, p.ym);
-  const others = sum(list.filter((g) => !isCar(g)), need);
+  const fromSavings = (g) => /הכנה ללידה/.test(g.name || ''); // מסוכם: הלידה ממומנת מהחיסכון לחירום, לא מההכנסה
+  const others = sum(list.filter((g) => !isCar(g) && !fromSavings(g)), need);
   const carNeed = sum(list.filter(isCar), need);
   const room = p.free - others; // מה שנשאר אחרי המטרות החשובות
   const car = Math.min(carNeed, Math.max(0, room - (p.discAvg || 0)));
