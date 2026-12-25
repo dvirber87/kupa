@@ -166,7 +166,7 @@ export function goalRoad(s) {
     const rest = Math.max(0, g.target - (g.saved || 0));
     const due = !g.due || g.due < cur ? cur : g.due;
     const car = /רכב|אוטו/.test(g.name || '');
-    const avail = (ym) => { const p = plan(ym); return Math.max(0, p.free - (car ? p.discAvg || 0 : 0) - (used.get(ym) || 0)); };
+    const avail = (ym) => { const p = plan(ym); const pk = pocketMonth(s, ym); return Math.max(0, p.free - pk - (car ? Math.max(0, (p.discAvg || 0) - pk) : 0) - (used.get(ym) || 0)); };
     const take = (to) => { let left = rest; for (let m = cur; m <= to && left > 0; m = addMonths(m, 1)) { const a = Math.min(avail(m), left); if (a > 0) { used.set(m, (used.get(m) || 0) + a); left -= a; } } };
     let got = 0, ym = cur;
     for (; ym <= due; ym = addMonths(ym, 1)) got += avail(ym);
@@ -739,11 +739,53 @@ export function funPlan(s, p = monthPlan(s)) {
   // כל המטרות (כולל הלידה) נחסכות מההכנסה; החיסכון לחירום לא מממן מטרות (דביר, 22/12/2026)
   const others = sum(list.filter((g) => !isCar(g)), need);
   const carNeed = sum(list.filter(isCar), need);
-  const room = p.free - others; // מה שנשאר אחרי המטרות החשובות
-  const car = Math.min(carNeed, Math.max(0, room - (p.discAvg || 0)));
-  const budget = Math.max(0, room - car);
+  const pocket = pocketMonth(s, p.ym); // דמי הכיס שמורים קודם, והם חלק מהסכום לבילויים
+  const room = p.free - pocket - others; // מה שנשאר אחרי דמי הכיס והמטרות החשובות
+  const car = Math.min(carNeed, Math.max(0, room - Math.max(0, (p.discAvg || 0) - pocket)));
+  const budget = pocket + Math.max(0, room - car);
   // carCut = מה שהרכב ויתר עליו לטובת הבילויים (לא מה שחסר לו כי אין מספיק כסף בכלל)
-  return { budget, others, carNeed, car, carCut: Math.min(carNeed, Math.max(0, room)) - car, room };
+  return { budget, pocket, others, carNeed, car, carCut: Math.min(carNeed, Math.max(0, room)) - car, room };
+}
+
+/* ---------- דמי כיס שבועיים וימים בלי בילויים (v52, אושר 25/12/2026) ---------- */
+
+export const POCKET_FROM = '2026-12-27'; // השבוע הראשון (יום ראשון)
+const utc = (d) => new Date(d + 'T00:00:00Z').getTime();
+const addD = (d, n) => new Date(utc(d) + n * 86400000).toISOString().slice(0, 10);
+const sundayOf = (d) => addD(d, -new Date(utc(d)).getUTCDay());
+/** דמי כיס לכל אחד בשבוע. 0 = כבוי. */
+export const pocketWeek = (s) => s.settings.pocketWeek ?? 5000;
+/** דמי הכיס של שניכם בחודש: לפי מספר ימי ראשון שבו. */
+export function pocketMonth(s, ym) {
+  let n = 0;
+  for (let i = 1; i <= daysInMonth(ym); i++) { const d = `${ym}-${String(i).padStart(2, '0')}`; if (d >= POCKET_FROM && new Date(utc(d)).getUTCDay() === 0) n++; }
+  return n * pocketWeek(s) * (s.settings.names?.length || 2);
+}
+/** הכיס השבוע (ראשון–שבת): כמה נשאר לכל אחד, לפי תנועות שסומנו "מהכיס של". */
+export function pocket(s) {
+  const today = todayISO(), amount = pocketWeek(s);
+  const started = today >= POCKET_FROM;
+  const from = started ? sundayOf(today) : POCKET_FROM, to = addD(from, 6);
+  const people = (s.settings.names || []).map((name) => {
+    const spent = -sum(liveTx(s).filter((t) => t.pocket === name && t.date >= from && t.date <= to), (t) => t.amount);
+    return { name, spent, left: amount - spent };
+  });
+  return { amount, started, from, to, people };
+}
+export const isDisc = (s, id) => { const c = cats(s)[id]; return !!c && c.group === 'variable' && !isEssential(c); };
+/** ימים בלי בילויים: יום שסומן ושאין בו הוצאה על בילויים ופינוקים. סופר, דלק וחשבונות לא שוברים את הרצף. */
+export function quietDays(s) {
+  const today = todayISO(), from = sundayOf(today);
+  const disc = new Set(s.categories.filter((c) => isDisc(s, c.id)).map((c) => c.id));
+  const spent = new Set(liveTx(s).filter((t) => t.amount < 0 && disc.has(t.cat)).map((t) => t.date));
+  const marked = new Set((s.noSpend || []).filter((x) => !x.deleted).map((x) => x.id));
+  const ok = (d) => marked.has(d) && !spent.has(d);
+  const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addD(from, i)).map((d) => ({ date: d, today: d === today, st: ok(d) ? 'ok' : spent.has(d) && d <= today ? 'spent' : d > today ? 'future' : 'none' }));
+  let streak = 0;
+  for (let d = ok(today) ? today : addD(today, -1); ok(d); d = addD(d, -1)) streak++;
+  const count = days.filter((d) => d.st === 'ok').length;
+  const perDay = (sum([...disc], (id) => catAverages(s).byCat[id] || 0) * 12) / 365;
+  return { today, days, streak, count, marked: ok(today), spentToday: spent.has(today), less: Math.round(count * perDay) };
 }
 
 /** השבוע (ראשון–שבת): התקציב לבילויים השבוע, כמה יצא, ו"אפשר להוציא היום" = מה שנשאר ÷ הימים שנשארו בשבוע. */

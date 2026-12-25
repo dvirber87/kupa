@@ -3,7 +3,7 @@ import { makeSeedState } from './seed.js';
 
 const KEY = 'kupa.state.v1';
 const CFG = 'kupa.config.v1';
-const COLLECTIONS = ['categories', 'rules', 'goals', 'tasks', 'events', 'transactions', 'imports', 'shopping'];
+const COLLECTIONS = ['categories', 'rules', 'goals', 'tasks', 'events', 'transactions', 'imports', 'shopping', 'noSpend'];
 const OBJECTS = ['settings', 'scenario', 'profile'];
 
 let state = null;
@@ -21,6 +21,7 @@ export function getState() {
     state = raw ? JSON.parse(raw) : makeSeedState();
     state.events ||= []; // נוסף עם הלוז – מצבים ישנים לא כוללים אותו
     state.shopping ||= []; // רשימת קניות משותפת
+    state.noSpend ||= []; // ימים בלי בילויים (id = תאריך)
     if (!raw) persist();
   }
   return state;

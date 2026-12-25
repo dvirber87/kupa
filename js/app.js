@@ -106,13 +106,15 @@ function home(s) {
   view.innerHTML = `
     <div class="hello"><div>${hello}${config.me ? `, ${esc(config.me)}` : ''}</div>${shopPill(s)}</div>
     ${balanceCard(s)}
-    ${spendToday(s)}
+    ${pocketCard(s)}
     ${stepCard(s)}
     ${agendaBrief(s)}
     ${goalRows(s)}
   `;
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); act(b.dataset.act); }));
   view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
+  view.querySelectorAll('[data-pocket]').forEach((b) => (b.onclick = () => openQuickAdd({ cat: 'leisure', pocket: b.dataset.pocket })));
+  if ($('#quietBtn')) $('#quietBtn').onclick = toggleQuiet;
   $('#agBrief').onclick = () => { agMode = 'day'; agDate = todayISO(); go('agenda'); };
   refreshGoogle();
 }
@@ -154,28 +156,37 @@ function openMonthEnd() {
   });
 }
 
-/** כמה אפשר להוציא היום על בילויים: תקציב שבועי (calc.homeWeek), מתאפס ביום ראשון. */
-function spendToday(s) {
-  const w = calc.homeWeek(s);
-  if (!(w.budget > 0)) {
-    const why = w.fun.budget > 0 ? `הסכום לבילויים של החודש (${nis(w.fun.budget)}) כבר יצא`
-      : w.fun.room > 0 ? 'מה שנשאר החודש הולך לחיסכון למטרות'
-      : 'ההכנסות החודש מכסות רק קבועות, הכרחיות וחיסכון';
-    return `<button class="card hm2-fun none" data-act="money"><span class="hm2-fk">השבוע אין תקציב לבילויים</span>
-      <span class="hm2-fs">${why}${w.spent > 0 ? ` · יצא השבוע ${nis(w.spent)}` : ''} ›</span></button>`;
-  }
+/** הכיס של כל אחד השבוע (נגיעה בשם = רישום הוצאה מהכיס), ומתחת ימים בלי בילויים. הסכום נקבע ב"עריכת התקציב". */
+function pocketCard(s) {
+  const p = calc.pocket(s), q = calc.quietDays(s);
+  const names = s.settings.names || [];
   const DAYN = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
-  const dots = (w.days || []).map((d) => `<span class="hm3-d s-${d.st}"><i></i>${d.st === 'today' ? 'היום' : DAYN[new Date(d.date + 'T00:00:00Z').getUTCDay()]}</span>`).join('');
-  const streak = w.streak === 1 ? 'יום אחד' : w.streak === 2 ? 'יומיים' : `${w.streak} ימים`;
-  const sub = w.left < 0 ? `עברתם את השבוע ב-${nis(-w.left)}`
-    : `${w.streak ? `🔥 ${streak} ברצף בתוך התקציב · ` : ''}נשארו ${nis(w.left)} לשבוע`;
-  return `<button class="card hm3-fun ${w.left < 0 ? 'over' : ''}" data-act="money">
-    <span class="hm2-fh"><span class="hm2-fk">אפשר להוציא היום</span><b>${nis(w.today)}</b></span>
-    ${dots ? `<span class="hm3-days">${dots}</span>` : ''}
-    <span class="hm3-fs">${sub}</span>
-  </button>`;
+  const top = p.amount > 0 ? `<div class="hm4-h"><b>הכיס שלכם השבוע</b><small>${p.started ? 'מתחדש ביום ראשון' : 'מתחיל ביום ראשון'}</small></div>
+    ${p.people.map((x) => `<button class="hm4-p ${ag.ownerCls(x.name, names)} ${x.left < 0 ? 'over' : ''}" data-pocket="${esc(x.name)}" aria-label="רישום הוצאה מהכיס של ${esc(x.name)}">
+      <span>${esc(x.name)}</span><span class="hm4-bar"><i style="width:${clamp((x.left / p.amount) * 100, 0, 100)}%"></i></span><b>${x.left < 0 ? `עבר ב-${nis(-x.left)}` : nis(x.left)}</b></button>`).join('')}` : '';
+  const streak = q.streak === 1 ? '' : q.streak === 2 ? '🔥 יומיים ברצף' : q.streak ? `🔥 ${q.streak} ימים ברצף` : '';
+  const btn = q.spentToday ? '<span class="hm4-note">היום כבר יצא כסף על בילויים</span>'
+    : `<button class="hm4-btn ${q.marked ? 'on' : ''}" id="quietBtn">${q.marked ? '✓ סומן. לביטול' : 'היום בלי בילויים'}</button>`;
+  return `<section class="card hm4">${top}
+    <div class="hm4-q ${top ? 'sep' : ''}"><div class="hm4-h"><b>ימים בלי בילויים</b><small>${streak}</small></div>
+      <div class="hm4-days">${q.days.map((d, i) => `<span class="s-${d.st} ${d.today ? 'now' : ''}"><i>${d.st === 'ok' ? '✓' : ''}</i>${DAYN[i]}</span>`).join('')}</div>
+      ${btn}
+      ${q.count ? `<div class="hm4-note">${q.count === 1 ? 'יום אחד' : q.count === 2 ? 'יומיים' : `${q.count} ימים`} השבוע ≈ ${nis(q.less)} פחות מהרגיל</div>` : ''}</div>
+  </section>`;
 }
 
+function toggleQuiet() {
+  const d = todayISO();
+  update((st) => {
+    st.noSpend ||= [];
+    const x = st.noSpend.find((y) => y.id === d);
+    if (x) { x.deleted = !x.deleted; touch(x); } else st.noSpend.push(touch({ id: d }));
+  });
+}
+
+/** "מהכיס של" – מוצג רק להוצאות על בילויים ופינוקים. */
+const pocketPick = (s, cat, cur) => (calc.pocketWeek(s) > 0 && calc.isDisc(s, cat)
+  ? `<label class="f">מהכיס של</label><div class="chips">${[...s.settings.names, ''].map((n) => `<button type="button" class="chip ${n === (cur || '') ? 'on' : ''}" data-pk="${esc(n)}">${n ? esc(n) : 'לא מהכיס'}</button>`).join('')}</div>` : '');
 /** המטרות: רק מטרות שיש להן סכום (או צעדים), במצב במילה אחת לפי "הדרך" (calc.goalRoad). השאר – שורה אחת. */
 function goalRows(s) {
   const all = goals.live(s).filter((g) => !g.paused);
@@ -451,7 +462,7 @@ function moneyView(s) {
   const others = Object.entries(ms.byCat).filter(([k]) => !['variable'].includes(cm[k]?.group) && !fixed.some((f) => f.cat.id === k));
   const essL = env.list.filter((e) => e.essential), discL = env.list.filter((e) => !e.essential);
   const discSpent = sum(discL, (e) => e.budget - e.left);
-  const flex = moneyMonth === thisMonth() ? (() => { const f = calc.funPlan(s); return f.room > 0 ? f.budget : calc.monthPlan(s).free; })() : null; // הסכום לבילויים החודש – אותו מספר כמו בבית ובתקציב
+  const flex = moneyMonth === thisMonth() ? (() => { const f = calc.funPlan(s); const free = calc.monthPlan(s).free; return free > 0 ? f.budget : free; })() : null; // הסכום לבילויים החודש – אותו מספר כמו בבית ובתקציב
   const pctOf = (l) => { const b = sum(l, (e) => e.budget); return b ? sum(l, (e) => e.budget - e.left) / b : 0; };
   // כל חלק מקופל לשורה אחת עם הסיכום שלו; נפתח בנגיעה (והמצב נשמר בין רינדורים)
   const fold = (key, title, list, total, pct, body, payBar = false) => {
@@ -518,8 +529,8 @@ function planCard(s) {
       ${ln('− הכרחיות', money(p.essentials), '', p.avgMonths.length ? `ממוצע ${p.avgMonths.length} חודשים` : 'לפי התקציב')}
       ${ln('− חיסכון', money(p.saving), '', esc(p.savingLines.map((x) => x[0]).join(', ') || 'לא הוגדר יעד'))}
       ${goalSave ? ln('− חיסכון למטרות', money(goalSave), '', esc(goalWhy)) : ''}
-      ${ln('= נשאר לבילויים ופינוקים', money(p.free > 0 ? f.budget : p.free), `pl-free ${p.free < 0 ? 'bad-t' : ''}`)}
-      <div class="pl-day">${p.free > 0 ? (w.budget > 0 ? `השבוע נשארו ${nis(Math.max(0, w.left))} · אפשר <b>${nis(w.today)}</b> היום` : 'הפנוי של החודש נגמר') : `חסרים ${nis(-p.free)} – יוצאים מהחיסכון לחירום`}</div>
+      ${ln('= נשאר לבילויים ופינוקים', money(p.free > 0 ? f.budget : p.free), `pl-free ${p.free < 0 ? 'bad-t' : ''}`, p.free > 0 && f.pocket ? `מתוכם דמי כיס ${nis(f.pocket)}` : '')}
+      <div class="pl-day">${p.free > 0 ? (w.budget > 0 ? `השבוע נשארו ${nis(Math.max(0, w.left))} · אפשר <b>${nis(w.today)}</b> היום` : 'הפנוי של החודש נגמר') : `חסרים ${nis(f.pocket - p.free)}${f.pocket ? ` (כולל דמי כיס ${nis(f.pocket)})` : ''} – יוצאים מהחיסכון לחירום`}</div>
       ${p.essOver ? `<div class="src">ההכרחיות עברו את הממוצע ב-${nis(p.essOver)}, וזה ירד מהפנוי.</div>` : ''}
       <div class="src">${p.free > 0 && p.left > 0 ? `כל שקל שלא יוצא על בילויים נשאר כחיסכון נוסף בסוף החודש.` : ''}</div>
       <button class="btn ghost block lev-open" data-act="levers">${p.free < (p.discAvg || 0) ? '🎚 איך סוגרים את הפער' : '🎚 מה קורה אם משנים משהו'} ›</button>
@@ -675,23 +686,26 @@ function openTx(txId) {
   if (!t) return;
   let pick = t.cat;
   const words = t.desc.split(/\s+/).slice(0, 2).join(' ');
+  let pk = t.pocket || '';
   const info = t.cat === 'uncat' && !t.excluded ? uncatInfo(s, t) : null;
   openSheet(`<h3>${esc(t.desc)}</h3>
     <div class="row"><span class="muted">${fmtDate(t.date)}${t.chargeDate ? ` · חיוב ${fmtDate(t.chargeDate)}` : ''} · ${t.source === 'leumi' ? 'עו"ש לאומי' : t.source === 'max' ? 'מקס' : 'ידני'}</span><b>${money(t.amount, { cents: true, plus: true })}</b></div>
     ${t.excluded ? `<div class="alert warn" style="margin-top:10px"><span class="ai">ℹ</span><span>${esc(t.excludedWhy || 'לא נספר')}</span></div>` : ''}
     ${info ? info.html : ''}
     ${info?.cancel ? '<button class="btn ghost block" id="txCancel" style="margin-top:8px">🚫 לא לספור – החיוב בוטל</button>' : ''}
-    <label class="f">קטגוריה</label>${catPicker(s, t.cat)}
+    <label class="f">קטגוריה</label>${catPicker(s, t.cat)}<div id="pkBox"></div>
     <label class="f"><input type="checkbox" id="rule" checked> לשייך ככה גם בעתיד כל הוצאה עם "<span id="rw">${esc(words)}</span>"</label>
     <label class="f">הערה</label><input class="in" id="note" value="${esc(t.note || '')}">
     <div class="row" style="margin-top:14px;gap:8px"><button class="btn block" id="save">שמירה</button>
     ${t.source === 'manual' ? '<button class="btn danger" id="del">מחיקה</button>' : ''}</div>`, (root) => {
-    root.querySelectorAll('[data-pick]').forEach((b) => (b.onclick = () => { pick = b.dataset.pick; root.querySelectorAll('[data-pick]').forEach((x) => x.classList.toggle('on', x === b)); }));
+    const drawPk = () => { $('#pkBox', root).innerHTML = pocketPick(s, pick, pk); root.querySelectorAll('[data-pk]').forEach((b) => (b.onclick = () => { pk = b.dataset.pk; drawPk(); })); };
+    drawPk();
+    root.querySelectorAll('[data-pick]').forEach((b) => (b.onclick = () => { pick = b.dataset.pick; root.querySelectorAll('[data-pick]').forEach((x) => x.classList.toggle('on', x === b)); drawPk(); }));
     $('#save', root).onclick = () => {
       const mkRule = $('#rule', root).checked && pick !== t.cat;
       update((st) => {
         const tx = st.transactions.find((x) => x.id === txId);
-        tx.cat = pick; tx.note = $('#note', root).value; touch(tx);
+        tx.cat = pick; const own = calc.isDisc(s, pick) ? pk : ''; if ((tx.pocket || '') !== own) tx.pocket = own; tx.note = $('#note', root).value; touch(tx);
         if (mkRule) {
           st.rules.push(touch({ id: uid(), match: words, cat: pick }));
           for (const o of st.transactions) if (!o.deleted && o.cat === 'uncat' && o.desc.includes(words)) { o.cat = pick; touch(o); }
@@ -710,17 +724,20 @@ function openQuickAdd(preset = {}) {
   const s = getState();
   let kind = preset.kind || 'expense';
   let pick = preset.cat || 'super';
+  let pk = preset.pocket || '';
   openSheet(`<h3>תנועה מהירה</h3>
     <div class="seg" id="kind"><button data-k="expense" class="on">הוצאה</button><button data-k="income">הכנסה</button></div>
     <label class="f">סכום (₪)</label><input class="in" id="amt" inputmode="decimal" placeholder="0" style="font-size:28px;font-weight:700;direction:ltr;text-align:right">
     <label class="f">על מה</label><input class="in" id="desc" placeholder="למשל: שופרסל">
-    <label class="f">קטגוריה</label><div id="cp"></div>
+    <label class="f">קטגוריה</label><div id="cp"></div><div id="pkBox"></div>
     <label class="f">תאריך</label><input class="in" id="date" type="date" value="${todayISO()}">
     <button class="btn block" id="add" style="margin-top:16px">הוספה</button>
     <p class="src">תנועה ידנית תוחלף אוטומטית כשהתנועה תגיע בייבוא מהבנק או ממקס.</p>`, (root) => {
     const drawCats = () => {
       $('#cp', root).innerHTML = catPicker(s, pick, kind === 'income' ? ['income'] : ['variable', 'fixed', 'annual', 'dimona']);
       root.querySelectorAll('[data-pick]').forEach((b) => (b.onclick = () => { pick = b.dataset.pick; drawCats(); }));
+      $('#pkBox', root).innerHTML = kind === 'income' ? '' : pocketPick(s, pick, pk);
+      root.querySelectorAll('[data-pk]').forEach((b) => (b.onclick = () => { pk = b.dataset.pk; drawCats(); }));
     };
     drawCats();
     root.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => {
@@ -732,7 +749,7 @@ function openQuickAdd(preset = {}) {
       const a = toAg(String($('#amt', root).value).replace(',', '.'));
       if (!a) return toast('חסר סכום');
       const desc = $('#desc', root).value.trim() || calc.cats(s)[pick]?.name;
-      update((st) => st.transactions.push(touch({ id: 'm' + uid(), date: $('#date', root).value, amount: kind === 'income' ? a : -a, desc, cat: pick, source: 'manual' })));
+      update((st) => st.transactions.push(touch({ id: 'm' + uid(), date: $('#date', root).value, amount: kind === 'income' ? a : -a, desc, cat: pick, source: 'manual', ...(kind === 'expense' && pk && calc.isDisc(s, pick) ? { pocket: pk } : {}) })));
       closeSheet(); toast('נוסף ✓');
     };
   });
@@ -748,6 +765,8 @@ function openBudget() {
     <p class="src" style="margin-top:-6px">הכרחיות: אם משאירים ריק – לפי הממוצע${avgs.months.length ? ` של ${avgs.months.map((m) => monthName(m, true)).join(', ')}` : ''}. משתנות: קו מנחה בלבד.</p>
     <label class="f">כמה לחסוך כל חודש (מעבר להפקדה לתיק ההשקעות)</label>
     <input class="in" id="saveT" inputmode="numeric" value="${s.settings.saveTarget ? Math.round(s.settings.saveTarget / 100) : ''}" placeholder="0" style="direction:ltr">
+    <label class="f">דמי כיס לכל אחד בשבוע</label>
+    <input class="in" id="pocketW" inputmode="numeric" value="${Math.round(calc.pocketWeek(s) / 100)}" style="direction:ltr">
     <table class="t" style="margin-top:12px"><tr><th>נושא משתנה</th><th>הכרחי</th><th>₪ לחודש</th></tr>
     ${vlist.map((c) => { const e = calc.isEssential(c); const a = Math.round((avgs.byCat[c.id] || 0) / 100);
       return `<tr><td>${c.icon} ${esc(c.name)}<div class="src">ממוצע ₪${a.toLocaleString('he-IL')}</div></td>
@@ -761,6 +780,8 @@ function openBudget() {
       update((st) => {
         const t = toAg($('#saveT', root).value);
         if ((st.settings.saveTarget || 0) !== t) { st.settings.saveTarget = t; touch(st.settings); }
+        const w = Math.max(0, toAg($('#pocketW', root).value));
+        if (calc.pocketWeek(st) !== w) { st.settings.pocketWeek = w; touch(st.settings); }
         root.querySelectorAll('[data-b]').forEach((i) => {
           const c = st.categories.find((x) => x.id === i.dataset.b);
           const box = root.querySelector(`[data-ess="${c.id}"]`);
@@ -828,7 +849,7 @@ function showImportReport(root, p) {
         const { order, sheet, file, balance, ...tx } = r;
         // תנועה ידנית תואמת מוחלפת בתנועה מהבנק
         const man = st.transactions.find((m) => m.source === 'manual' && !m.deleted && m.amount === tx.amount && Math.abs(new Date(m.date) - new Date(tx.date)) <= 3 * 86400000);
-        if (man && !tx.excluded) { man.deleted = true; man.note = 'הוחלף בייבוא'; touch(man); tx.cat = man.cat !== 'uncat' ? man.cat : tx.cat; }
+        if (man && !tx.excluded) { man.deleted = true; man.note = 'הוחלף בייבוא'; touch(man); tx.cat = man.cat !== 'uncat' ? man.cat : tx.cat; if (man.pocket) tx.pocket = man.pocket; }
         st.transactions.push(touch(tx));
       }
       for (const id of p.supersede || []) { const t = st.transactions.find((x) => x.id === id); if (t) { t.deleted = true; t.note = 'הוחלף בגרסה הסופית מהבנק'; touch(t); } }
@@ -1492,8 +1513,7 @@ function goalsView(s) {
       </section>`;
     }).join('') || '<div class="empty">עוד אין מטרות.</div>'}
     ${goals.openMoney(s).length ? '<button class="btn block" id="gDep" style="margin-top:6px">₪ הפקדה למטרות – לפי סדר החשיבות</button>' : ''}
-    <button class="btn ghost block" id="gAdd" style="margin-top:6px">+ מטרה חדשה</button>
-    <p class="src">הסדר כאן הוא סדר העדיפות (▲▼): מטרה עליונה מקבלת את הכסף ראשונה. הבדיקה לפי התחזית – הכנסות, קבועות, הוצאות שוטפות ולידה.</p>`;
+    <button class="btn ghost block" id="gAdd" style="margin-top:6px">+ מטרה חדשה</button>`;
   bindFutSeg();
   view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => (byId[b.dataset.goal]?.status === 'undefined' ? openGoalWizard(b.dataset.goal) : openGoal(b.dataset.goal))));
   view.querySelectorAll('[data-up],[data-down]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); moveGoal(b.dataset.up || b.dataset.down, b.dataset.up ? -1 : 1); }));

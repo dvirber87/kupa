@@ -24,7 +24,7 @@ export function runTool(s, name, input = {}) {
         // אותו חשבון כמו במסך הבית – כדי שהיועץ לא יסתור את האפליקציה
         תקציב_החודש: { הכנסות_צפויות: sh(tp.plan.income), קבועות: sh(tp.plan.fixed), הכרחיות_לפי_ממוצע: sh(tp.plan.essentials), חיסכון: sh(tp.plan.saving),
           נשאר_לבילויים_ופינוקים: sh(tp.plan.free), יצא_על_בילויים: sh(tp.plan.discSpent), נשאר_עכשיו: sh(Math.max(0, tp.plan.left)), ממוצע_בילויים_בחודש: sh(tp.plan.discAvg || 0),
-          ימים_שנשארו: tp.daysLeft, אפשר_ליום: sh(tp.perDay) },
+          דמי_כיס_לכל_אחד_בשבוע: sh(calc.pocketWeek(s)), ימים_שנשארו: tp.daysLeft, אפשר_ליום: sh(tp.perDay) },
         תחזית: { הכי_נמוך: sh(tp.fc.low.cushion), חודש_הכי_נמוך: tp.fc.low.ym, מתחת_לקו_האדום_ב: tp.fc.floorBreak?.ym || null, נגמר_ב: tp.fc.zeroBreak?.ym || null },
         // מטרת חיים: רק שם ואחוז (בלי צעדים, הערות או תאריכים)
         מטרות: goalsLive(s).map((g) => (isLife(g) ? { שם: g.name, סוג: 'חיים', התקדמות: Math.round(progress(g) * 100) + '%' } : { שם: g.name, יעד: sh(g.target), נחסך: sh(g.saved), עד: g.due })),
