@@ -1101,3 +1101,15 @@ details.fold[open] .fold-ch { transform: rotate(-90deg); }
 .dp-m{color:var(--ink2);font-size:15px}
 .dp.hit .dp-m{color:var(--ok);font-weight:600}
 @media (prefers-reduced-motion:reduce){.hm4-days .pop i,.rc-b,.dp.hit .dp-h,.dp.hit .dp-r{animation:none}.dp-a{transition:none}}
+
+/* ===== לוז: צבעי בעלים בולטים יותר (v54) – דביר כחול, נועם סגול, שנינו טורקיז ===== */
+:root[data-theme='light'] { --p1: #0B5FE0; --p2: #8A2BD1; --p0: #0A8F78; }
+.ag-row { border-inline-start-width: 6px; background: color-mix(in srgb, var(--pc) 22%, var(--card)); }
+:root[data-theme='light'] .ag-row { background: color-mix(in srgb, var(--pc) 26%, var(--card)); }
+.ag-row.done { opacity: .6; }
+.ag-mev i { background: color-mix(in srgb, var(--pc) 55%, var(--card)); font-weight: 600; }
+.ag-mev i.ag-span { background: color-mix(in srgb, var(--pc) 55%, var(--card)); font-weight: 600; }
+:root[data-theme='light'] .ag-mev i, :root[data-theme='light'] .ag-mev i.ag-span { background: color-mix(in srgb, var(--pc) 32%, var(--card)); }
+.ag-sd .dots { height: 7px; } .ag-sd .dots i { width: 7px; height: 7px; }
+.ag-cell .dots i { width: 7px; height: 7px; }
+.ag-brief-line i { width: 10px; height: 10px; }
