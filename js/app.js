@@ -23,6 +23,11 @@ let agWho = '';
 let agCat = '';
 let sandbox = null; // תרחיש "מה אם" שלא נשמר
 let futMode = 'goals'; // goals | plan
+let recapOpen = false; // כרטיס סיכום החודש פתוח
+let popQuiet = false; // להקפיץ פעם אחת את העיגול של היום אחרי סימון
+const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+document.addEventListener('touchstart', () => {}, { passive: true }); // באייפון נדרש כדי שלחיצה תורגש (:active)
+view.classList.add('enter'); // הכרטיסים נכנסים בתנועה רק במעבר מסך, לא בכל עדכון
 
 /* ---------------- shell ---------------- */
 // ברירת המחדל: בהיר ורגוע. מי שבחר בעצמו מצב כהה – נשאר בכהה.
@@ -36,6 +41,7 @@ document.querySelectorAll('.tabbar button').forEach((b) => (b.onclick = () => go
 
 function go(t) {
   tab = t;
+  view.classList.add('enter');
   document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
   render();
   window.scrollTo({ top: 0, behavior: 'instant' });
@@ -67,7 +73,7 @@ function renderSync() {
   el.textContent = map[syncInfo.status] || '';
 }
 
-onChange((s, kind) => { renderSync(); if (kind !== 'sync') { render(); paintShop(); } });
+onChange((s, kind) => { renderSync(); if (kind !== 'sync') { view.classList.remove('enter'); render(); paintShop(); } });
 
 function render() {
   const s = getState();
@@ -107,6 +113,7 @@ function home(s) {
     <div class="hello"><div>${hello}${config.me ? `, ${esc(config.me)}` : ''}</div>${shopPill(s)}</div>
     ${balanceCard(s)}
     ${pocketCard(s)}
+    ${recapCard(s)}
     ${stepCard(s)}
     ${agendaBrief(s)}
     ${goalRows(s)}
@@ -114,6 +121,7 @@ function home(s) {
   view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); act(b.dataset.act); }));
   view.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => openGoal(b.dataset.goal)));
   view.querySelectorAll('[data-pocket]').forEach((b) => (b.onclick = () => openQuickAdd({ cat: 'leisure', pocket: b.dataset.pocket })));
+  if ($('#recapBtn')) $('#recapBtn').onclick = () => { recapOpen = !recapOpen; view.classList.remove('enter'); home(getState()); };
   if ($('#quietBtn')) $('#quietBtn').onclick = toggleQuiet;
   $('#agBrief').onclick = () => { agMode = 'day'; agDate = todayISO(); go('agenda'); };
   refreshGoogle();
@@ -164,12 +172,13 @@ function pocketCard(s) {
   const top = p.amount > 0 ? `<div class="hm4-h"><b>הכיס שלכם השבוע</b><small>${p.started ? 'מתחדש ביום ראשון' : 'מתחיל ביום ראשון'}</small></div>
     ${p.people.map((x) => `<button class="hm4-p ${ag.ownerCls(x.name, names)} ${x.left < 0 ? 'over' : ''}" data-pocket="${esc(x.name)}" aria-label="רישום הוצאה מהכיס של ${esc(x.name)}">
       <span>${esc(x.name)}</span><span class="hm4-bar"><i style="width:${clamp((x.left / p.amount) * 100, 0, 100)}%"></i></span><b>${x.left < 0 ? `עבר ב-${nis(-x.left)}` : nis(x.left)}</b></button>`).join('')}` : '';
+  const pop = popQuiet && q.marked; popQuiet = false;
   const streak = q.streak === 1 ? '' : q.streak === 2 ? '🔥 יומיים ברצף' : q.streak ? `🔥 ${q.streak} ימים ברצף` : '';
   const btn = q.spentToday ? '<span class="hm4-note">היום כבר יצא כסף על בילויים</span>'
     : `<button class="hm4-btn ${q.marked ? 'on' : ''}" id="quietBtn">${q.marked ? '✓ סומן. לביטול' : 'היום בלי בילויים'}</button>`;
   return `<section class="card hm4">${top}
     <div class="hm4-q ${top ? 'sep' : ''}"><div class="hm4-h"><b>ימים בלי בילויים</b><small>${streak}</small></div>
-      <div class="hm4-days">${q.days.map((d, i) => `<span class="s-${d.st} ${d.today ? 'now' : ''}"><i>${d.st === 'ok' ? '✓' : ''}</i>${DAYN[i]}</span>`).join('')}</div>
+      <div class="hm4-days">${q.days.map((d, i) => `<span class="s-${d.st} ${d.today ? 'now' : ''} ${d.today && pop ? 'pop' : ''}"><i>${d.st === 'ok' ? '✓' : ''}</i>${DAYN[i]}</span>`).join('')}</div>
       ${btn}
       ${q.count ? `<div class="hm4-note">${q.count === 1 ? 'יום אחד' : q.count === 2 ? 'יומיים' : `${q.count} ימים`} השבוע ≈ ${nis(q.less)} פחות מהרגיל</div>` : ''}</div>
   </section>`;
@@ -177,11 +186,24 @@ function pocketCard(s) {
 
 function toggleQuiet() {
   const d = todayISO();
+  popQuiet = true;
   update((st) => {
     st.noSpend ||= [];
     const x = st.noSpend.find((y) => y.id === d);
     if (x) { x.deleted = !x.deleted; touch(x); } else st.noSpend.push(touch({ id: d }));
   });
+}
+
+/** סיכום החודש שנסגר: מופיע רק ב-7 הימים הראשונים של החודש (calc.monthRecap). */
+function recapCard(s) {
+  const r = calc.monthRecap(s);
+  if (!r.show) return '';
+  const mon = monthName(r.ym).split(' ')[0], cur = monthName(thisMonth()).split(' ')[0];
+  const body = recapOpen ? `<div class="rc-b">
+      ${r.good.length ? `<small>מה הלך טוב ב${mon}</small>${r.good.map((g) => `<div class="rc-r"><span><i>${g.icon}</i>${esc(g.t)}</span><b>${g.v}</b></div>`).join('')}` : ''}
+      ${r.next ? `<div class="rc-n ${r.good.length ? 'sep' : ''}"><small>דבר אחד ל${cur}</small><span>${esc(r.next)}</span></div>` : ''}
+      ${r.full ? '' : `<small class="rc-w">הנתונים של ${mon} עוד חלקיים. ההשוואה לממוצע תופיע אחרי ייבוא וסיווג.</small>`}</div>` : '';
+  return `<section class="card rc"><button class="rc-h" id="recapBtn" aria-expanded="${recapOpen}"><span><b>${mon} נסגר</b><small>הסיכום שלכם מוכן</small></span><span class="rc-c" aria-hidden="true">‹</span></button>${body}</section>`;
 }
 
 /** "מהכיס של" – מוצג רק להוצאות על בילויים ופינוקים. */
@@ -1557,12 +1579,45 @@ function openGoalDeposit() {
           touch(g);
         }
       });
-      closeSheet();
-      toast(`נכנסו ${nis(sum(plan.parts, (x) => x.amount))} למטרות`);
+      showDeposit(plan.parts);
     };
   });
 }
 
+/** רגע ההצלחה אחרי הפקדה: הטבעת מתמלאת, וחגיגה קטנה רק כשעוברים רבע, חצי, שלושה רבעים או מסיימים. */
+function showDeposit(parts) {
+  const list = parts.map((x) => {
+    const g = getState().goals.find((y) => y.id === x.goal.id) || x.goal;
+    const to = g.saved || 0, from = to - x.amount, q = (v) => Math.floor((v / g.target) * 4 + 1e-9);
+    return { g, amount: x.amount, to, from, hit: q(to) > q(from) ? Math.min(4, q(to)) : 0 };
+  });
+  const m = [...list].sort((a, b) => b.hit - a.hit)[0], g = m.g;
+  const C = 2 * Math.PI * 42, off = (v) => C * (1 - clamp(v / g.target, 0, 1));
+  const left = nis(Math.max(0, g.target - m.to));
+  const msg = m.hit === 4 ? 'הגעתם. כל הסכום בצד.' : m.hit ? `${['', 'עברתם רבע מהדרך.', 'חצי דרך מאחוריכם.', 'נשאר רק הרבע האחרון.'][m.hit]} נשארו ${left}.` : `נשארו ${left}.`;
+  openSheet(`<h3>נכנסו ${nis(sum(list, (x) => x.amount))} למטרות</h3>
+    <div class="dp ${m.hit ? 'hit' : ''}">
+      <div class="dp-r"><svg viewBox="0 0 112 112" aria-hidden="true"><circle class="dp-bg" cx="56" cy="56" r="42"/><circle class="dp-h" cx="56" cy="56" r="42"/>
+        <circle class="dp-a ${m.hit === 4 ? 'full' : ''}" id="dpA" cx="56" cy="56" r="42" stroke-dasharray="${C}" stroke-dashoffset="${off(calm() ? m.to : m.from)}" transform="rotate(-90 56 56)"/></svg><span>${g.icon || '🎯'}</span></div>
+      <div class="dp-n">${esc(g.name)}</div>
+      <div class="dp-v"><b id="dpV">${nis(calm() ? m.to : m.from)}</b> <small>מתוך ${nis(g.target)}</small></div>
+      <div class="dp-m">${msg}</div>
+    </div>
+    ${list.length > 1 ? `<section class="card plan" style="margin:8px 0 0">${list.filter((x) => x !== m).map((x) => `<div class="pl-row"><span>${x.g.icon || '🎯'} ${esc(x.g.name)}<small>${nis(x.to)} מתוך ${nis(x.g.target)}</small></span><b>${nis(x.amount)}</b></div>`).join('')}</section>` : ''}
+    <button class="btn block" id="dpX" style="margin-top:14px">סגירה</button>`, (root) => {
+    $('#dpX', root).onclick = closeSheet;
+    if (calm()) return;
+    const el = $('#dpV', root), t0 = performance.now() + 250;
+    setTimeout(() => { $('#dpA', root)?.setAttribute('stroke-dashoffset', off(m.to)); }, 250);
+    const tick = (t) => {
+      if (!el.isConnected) return;
+      const p = clamp((t - t0) / 900, 0, 1);
+      el.textContent = nis(p === 1 ? m.to : Math.round((m.from + (m.to - m.from) * (1 - (1 - p) ** 3)) / 100) * 100);
+      if (p < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
 function moveGoal(id, dir) {
   update((st) => {
     const list = goals.live(st);

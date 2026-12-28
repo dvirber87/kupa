@@ -788,6 +788,40 @@ export function quietDays(s) {
   return { today, days, streak, count, marked: ok(today), spentToday: spent.has(today), less: Math.round(count * perDay) };
 }
 
+/**
+ * סיכום החודש שנסגר (v53): עד 3 דברים שהלכו טוב, ודבר אחד לחודש החדש. רק מה שבאמת קרה – אם אין מה לשבח, good ריק.
+ * השוואות להוצאות מופיעות רק כשהייבוא מכסה את כל החודש ואין בו תנועות לא מסווגות.
+ */
+export function monthRecap(s) {
+  const cur = thisMonth(), ym = addMonths(cur, -1);
+  const end = `${ym}-${String(daysInMonth(ym)).padStart(2, '0')}`;
+  const ms = monthSummary(s, ym);
+  const full = (s.accounts.checking.asOf || '') >= end && !ms.uncat;
+  const good = [];
+  const dep = sum((s.goals || []).filter((g) => !g.deleted), (g) => sum((g.deposits || []).filter((d) => !d.deleted && d.ym === ym), (d) => d.amount));
+  if (dep > 0) good.push({ icon: '🎯', t: 'נכנס למטרות', v: nis(dep) });
+  const disc = new Set(s.categories.filter((c) => isDisc(s, c.id)).map((c) => c.id));
+  const spentDays = new Set(ms.tx.filter((t) => t.amount < 0 && disc.has(t.cat)).map((t) => t.date));
+  const quiet = (s.noSpend || []).filter((x) => !x.deleted && monthKey(x.id) === ym && !spentDays.has(x.id)).length;
+  if (quiet) good.push({ icon: '✓', t: 'ימים בלי בילויים', v: String(quiet) });
+  const prev = [...new Set(liveTx(s).map((t) => monthKey(t.date)))].filter((m) => m < ym).sort().slice(-3).map((m) => monthSummary(s, m));
+  const diffs = full && prev.length >= 2 ? s.categories.filter((c) => !c.deleted && c.group === 'variable')
+    .map((c) => { const avg = Math.round(sum(prev, (x) => x.byCat[c.id] || 0) / prev.length); return { c, avg, d: (ms.byCat[c.id] || 0) - avg }; })
+    .filter((x) => x.avg > 0 && Math.abs(x.d) >= Math.max(5000, x.avg * 0.1)).sort((a, b) => a.d - b.d) : [];
+  if (diffs.length && diffs[0].d < 0) good.push({ icon: diffs[0].c.icon || '•', t: `${diffs[0].c.name}, מול הממוצע`, v: `${nis(-diffs[0].d)} פחות` });
+  if (full && ms.net > 0 && good.length < 3) good.push({ icon: '₪', t: 'נכנס יותר ממה שיצא', v: nis(ms.net) });
+  // דבר אחד לחודש החדש
+  const sc = s.scenario || {}, p = monthPlan(s), free = p.free - pocketMonth(s, cur);
+  const worst = diffs[diffs.length - 1];
+  const goal = (s.goals || []).filter((g) => !g.deleted && !g.paused && goalNeed(g, cur) > 0).sort((a, b) => (a.priority || 99) - (b.priority || 99))[0];
+  let next = '';
+  if (sc.carInsurance && sc.carInsuranceMonth === cur) next = `ביטוח הרכב מתוכנן לחודש הזה: ${nis(sc.carInsurance)}`;
+  else if (free < 0) next = `לפי התחזית חסרים החודש ${nis(-free)}. כדאי לדחות מה שלא דחוף`;
+  else if (worst && worst.d > 0) next = `${worst.c.name}: בחודש שעבר יצאו ${nis(worst.d)} יותר מהממוצע`;
+  else if (goal && free >= 10000) next = `להפקיד ${nis(Math.min(goalNeed(goal, cur), free))} ל${goal.name}`;
+  return { ym, good, next, full, show: Number(todayISO().slice(8)) <= 7 && !!(good.length || next) && ms.count > 0 };
+}
+
 /** השבוע (ראשון–שבת): התקציב לבילויים השבוע, כמה יצא, ו"אפשר להוציא היום" = מה שנשאר ÷ הימים שנשארו בשבוע. */
 export function homeWeek(s) {
   const p = monthPlan(s);
