@@ -226,7 +226,7 @@ function goalRows(s) {
     const [cls, txt] = goals.isLife(g) ? ['', `${pct}%`]
       : (g.saved || 0) >= g.target ? ['ok-t', '✓ הושלם']
       : r?.status === 'ok' ? ['ok-t', '✓ מכוסה']
-      : r?.status === 'later' ? ['warn-t', `ב-${mm(r.ym)}`]
+      : r?.status === 'later' ? ['warn-t', `צפוי ${mm(r.ym)}`]
       : r?.status === 'short' ? ['warn-t', `חסרים ${nis(r.gap)}`] : ['', `${pct}%`];
     return `<button class="hm3-g" data-goal="${g.id}"><span>${g.icon ? `${g.icon} ` : ''}${esc(short(g.name))} <small>· ${what}</small></span><span class="${cls}">${txt}</span></button>`;
   }).join('');
@@ -1872,6 +1872,19 @@ async function send(text) {
 /* ---------------- SETTINGS ---------------- */
 const ago = (ms) => { if (!ms) return ''; const d = Math.floor((Date.now() - ms) / 86400000); return d <= 0 ? 'היום' : d === 1 ? 'אתמול' : `לפני ${d} ימים`; };
 
+/** שורה אחת לכל שם + סוג מכשיר. ids: החיבור של המכשיר הזה אחרון, כדי שניתוק יגמור קודם את האחרים. */
+function groupDevices(list) {
+  const m = new Map();
+  for (const d of list) {
+    const k = `${ag.canon(d.name || '')}|${d.model || ''}`;
+    const g = m.get(k) || { name: ag.canon(d.name || ''), model: d.model || '', seen: 0, me: false, ids: [] };
+    g.seen = Math.max(g.seen, d.seen || 0);
+    if (d.me) { g.me = true; g.ids.push(d.id); } else g.ids.unshift(d.id);
+    m.set(k, g);
+  }
+  return [...m.values()].sort((a, b) => b.seen - a.seen);
+}
+
 function openSettings() {
   const s = getState();
   const on = connected();
@@ -1893,7 +1906,7 @@ function openSettings() {
     ${on ? `
       <p class="src" style="margin:6px 0">מחובר ✓ ${config.device ? '· לטלפון הזה יש מפתח אישי' : '· עובר למפתח אישי…'}${config.lastSync ? ' · סנכרון אחרון: ' + new Date(config.lastSync).toLocaleString('he-IL') : ''}</p>
       <button class="btn ghost block" id="snow">סנכרון עכשיו</button>
-      <label class="f">טלפונים מחוברים</label>
+      <label class="f">מכשירים מחוברים</label>
       <div id="devs" class="stack"><div class="muted small">טוען…</div></div>
       <button class="btn block" id="invite" style="margin-top:10px">💬 הזמנת ${esc(other())} (קישור חד-פעמי)</button>`
     : `
@@ -1960,13 +1973,16 @@ function openSettings() {
     const inv = $('#invite', root); if (inv) inv.onclick = () => invitePartner();
     const devs = $('#devs', root);
     if (devs) api('devices').then((r) => {
-      devs.innerHTML = r.devices.sort((a, b) => b.seen - a.seen).map((d) => `<div class="row" style="justify-content:space-between;padding:8px 0">
-        <span><b>${esc(d.name || 'ללא שם')}</b> <span class="muted small">${esc(d.model)}${d.me ? ' · הטלפון הזה' : ''} · נראה ${ago(d.seen)}</span></span>
-        <button class="link" data-rev="${esc(d.id)}" data-self="${d.me ? 1 : ''}" style="color:var(--bad)">ניתוק</button></div>`).join('') || '<div class="muted small">אין</div>';
+      // כל התחברות יוצרת מפתח חדש בשרת. כאן מוצגת שורה אחת לכל מכשיר (שם + סוג), עם תאריך החיבור האחרון.
+      const groups = groupDevices(r.devices);
+      devs.innerHTML = groups.map((g, i) => `<div class="row" style="justify-content:space-between;padding:8px 0">
+        <span><b>${esc(g.name || 'ללא שם')}</b> <span class="muted small">${esc(g.model)}${g.me ? ' · המכשיר הזה' : ''} · ${new Date(g.seen).toLocaleDateString('en-GB')}</span></span>
+        <button class="link" data-rev="${i}" style="color:var(--bad)">ניתוק</button></div>`).join('') || '<div class="muted small">אין</div>';
       devs.querySelectorAll('[data-rev]').forEach((b) => (b.onclick = async () => {
-        const self = !!b.dataset.self;
-        if (!confirm(self ? 'לנתק את הטלפון הזה? הנתונים יימחקו ממנו (בגיליון הם נשארים).' : 'לנתק את הטלפון הזה? בפעם הבאה שיתחבר לאינטרנט – כל הנתונים יימחקו ממנו.')) return;
-        try { await api('revoke', { id: b.dataset.rev }); toast('נותק ✓'); if (self) { const { wipeDevice } = await import('./store.js'); wipeDevice(); } else openSettings(); }
+        const g = groups[+b.dataset.rev];
+        const many = g.ids.length > 1 ? ` ינותקו כל ${g.ids.length} החיבורים של "${g.name} · ${g.model}", גם אם אלה כמה מכשירים.` : '';
+        if (!confirm(g.me ? `לנתק את המכשיר הזה?${many} הנתונים יימחקו ממנו (בגיליון הם נשארים).` : `לנתק את המכשיר?${many} בפעם הבאה שיתחבר לאינטרנט – כל הנתונים יימחקו ממנו.`)) return;
+        try { for (const id of g.ids) await api('revoke', { id }); toast('נותק ✓'); if (g.me) { const { wipeDevice } = await import('./store.js'); wipeDevice(); } else openSettings(); }
         catch (e) { toast('לא הצלחתי לנתק: ' + e.message); }
       }));
     }).catch((e) => { devs.innerHTML = `<div class="muted small">${e.message === 'unknown_action' ? 'השרת עוד בגרסה ישנה' : 'לא הצלחתי לטעון'}</div>`; });
