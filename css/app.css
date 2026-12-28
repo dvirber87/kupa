@@ -1060,3 +1060,44 @@ details.fold[open] .fold-ch { transform: rotate(-90deg); }
 .hm4-note{display:block;margin-top:8px;font-size:13px;color:var(--ink2);text-align:center}
 /* חצי העדיפות עוברים לימין, כדי שכפתור ה-+ לא יסתיר אותם */
 .goal>.goal-move{order:-1}
+
+/* v53 – רגעי הצלחה ותחושת מגע */
+.view:not(.enter)>*{animation:none}
+.btn,.card[data-act],.hm4-btn,.hm4-p,.hm3-g,.hm3-more,.chip,.seg button,.tabbar button,.fab,.goal-move button,.rc-h,.chk{transition:scale .16s ease,background-color .2s ease}
+.btn:active,.hm4-btn:active,.card[data-act]:active{scale:.97}
+.hm4-p:active,.hm3-g:active,.hm3-more:active,.rc-h:active{scale:.985}
+.chip:active,.seg button:active,.tabbar button:active,.fab:active,.goal-move button:active,.chk:active{scale:.93}
+.hm4-days .pop i{animation:v53pop .45s ease}
+@keyframes v53pop{40%{transform:scale(1.22)}}
+.rc{padding:0;margin:0 0 12px}
+.rc-h{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:56px;padding:12px 16px;border:0;background:none;font:inherit;color:var(--ink);text-align:right;cursor:pointer}
+.rc-h b{display:block;font-weight:600}
+.rc small{font-size:13px;color:var(--ink2)}
+.rc-c{font-size:20px;color:var(--ink3);transition:rotate .2s}
+.rc-h[aria-expanded=true] .rc-c{rotate:-90deg}
+.rc-b{padding:0 16px 14px;animation:rise .3s ease both}
+.rc-r{display:flex;justify-content:space-between;gap:10px;padding:8px 0;font-size:15px}
+.rc-r i{display:inline-block;width:26px;font-style:normal;color:var(--gold-t)}
+.rc-r b{font-weight:600;white-space:nowrap}
+.rc-n{display:flex;flex-direction:column;gap:3px;font-size:15px}
+.rc-n.sep{margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
+.rc-w{display:block;margin-top:10px}
+.dp{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0 10px;text-align:center}
+.dp-r{position:relative;width:150px;height:150px}
+.dp-r svg{width:100%;height:100%;overflow:visible}
+.dp-r span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:40px}
+.dp circle{fill:none;stroke-width:9}
+.dp-bg{stroke:var(--fill)}
+.dp-a{stroke:var(--gold);stroke-linecap:round;transition:stroke-dashoffset .9s cubic-bezier(.3,.9,.3,1)}
+.dp-a.full{stroke:var(--ok)}
+.dp-h{stroke:var(--ok);opacity:0}
+.dp.hit .dp-h{animation:v53halo .9s ease-out 1s}
+.dp.hit .dp-r{animation:v53hit .5s ease 1s}
+@keyframes v53halo{from{stroke-width:9;opacity:.7}to{stroke-width:26;opacity:0}}
+@keyframes v53hit{40%{transform:scale(1.07)}}
+.dp-n{font-weight:600}
+.dp-v b{font-size:28px;font-variant-numeric:tabular-nums}
+.dp-v small{color:var(--ink2)}
+.dp-m{color:var(--ink2);font-size:15px}
+.dp.hit .dp-m{color:var(--ok);font-weight:600}
+@media (prefers-reduced-motion:reduce){.hm4-days .pop i,.rc-b,.dp.hit .dp-h,.dp.hit .dp-r{animation:none}.dp-a{transition:none}}
